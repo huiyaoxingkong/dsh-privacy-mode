@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 — 2026-11-30
+
+- The loading indicator is a spinning **square** instead of a circle, in both places it appears
+  (the sidebar toggle during a switch, and the busy toast).
+- The settings entry draws a **sun** (filled disc with eight even rays) rather than a gear-like
+  ring, so it no longer reads as a machine part.
+
 ## 0.5.0 — 2026-11-30
 
 - **The host raises the system dialog when the page cannot.** Browsers that never expose

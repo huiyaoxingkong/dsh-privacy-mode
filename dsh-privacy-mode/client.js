@@ -373,7 +373,7 @@ window.__ModuleLoader__.load({
    the profile in the background and the page must stay usable while it does. */
 .dsh-privacy-busy { position: fixed; right: 18px; bottom: 18px; z-index: 55; display: flex; pointer-events: none; animation: dsh-privacy-fade .18s ease both; }
 .dsh-privacy-busy-card { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); border: .5px solid var(--dsw-alias-border-l2); box-shadow: var(--dsw-shadow-overlay, 0 18px 48px rgba(0, 0, 0, .28)); font-size: 12px; color: var(--dsw-alias-label-primary); }
-.dsh-privacy-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--dsw-alias-border-l3); border-top-color: var(--dsw-alias-brand-primary); animation: dsh-privacy-spin .9s linear infinite; }
+.dsh-privacy-spinner { width: 14px; height: 14px; border-radius: 3px; border: 2px solid var(--dsw-alias-border-l3); border-top-color: var(--dsw-alias-brand-primary); animation: dsh-privacy-spin .9s linear infinite; }
 @keyframes dsh-privacy-spin { to { transform: rotate(360deg); } }
 @keyframes dsh-privacy-fade { from { opacity: 0; } to { opacity: 1; } }
 .dsh-privacy-chip[data-busy='true'] .dsh-privacy-dot { animation: dsh-privacy-pulse 1s ease-in-out infinite; }
@@ -1022,16 +1022,17 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function GearIcon({ size }) {
+    /** Settings: a sun, not a gear — the rays are the same length, so it reads as light. */
+    function SunIcon({ size }) {
       const px = size ?? 14
       return h(
         'svg',
         { viewBox: '0 0 24 24', width: px, height: px, fill: 'none', 'aria-hidden': true, style: { display: 'block' } },
-        h('circle', { cx: 12, cy: 12, r: 3.2, stroke: 'currentColor', strokeWidth: 1.6 }),
+        h('circle', { cx: 12, cy: 12, r: 4.1, fill: 'currentColor' }),
         h('path', {
-          d: 'M12 3.2v2M12 18.8v2M3.2 12h2M18.8 12h2M5.9 5.9l1.4 1.4M16.7 16.7l1.4 1.4M18.1 5.9l-1.4 1.4M7.3 16.7l-1.4 1.4',
+          d: 'M12 2.6v2.1M12 19.3v2.1M2.6 12h2.1M19.3 12h2.1M5.4 5.4l1.5 1.5M17.1 17.1l1.5 1.5M18.6 5.4l-1.5 1.5M6.9 17.1l-1.5 1.5',
           stroke: 'currentColor',
-          strokeWidth: 1.6,
+          strokeWidth: 1.9,
           strokeLinecap: 'round',
         }),
       )
@@ -1653,7 +1654,7 @@ window.__ModuleLoader__.load({
           title: dict.settingsChip,
           'aria-label': dict.settingsChip,
           onClick: () => setUi({ open: true, target: 'manager' }),
-        }, h('style', null, CSS), h(GearIcon, { size: 14 }), dict.settingsChip)
+        }, h('style', null, CSS), h(SunIcon, { size: 14 }), dict.settingsChip)
       }))
 
       // Sidebar foot, button 1: the mode switch and nothing else. NORMAL asks for the
@@ -1717,7 +1718,7 @@ window.__ModuleLoader__.load({
           title: dict.settingsChip,
           'aria-label': dict.settingsChip,
           onClick: () => setUi({ open: true, target: 'manager' }),
-        }, h('style', null, CSS), h(GearIcon, { size: 16 }))
+        }, h('style', null, CSS), h(SunIcon, { size: 16 }))
       }))
 
       // Settings page: PRIVATE only, for the same reason.
