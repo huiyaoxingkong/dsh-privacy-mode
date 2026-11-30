@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.4 — 2026-11-30
+
+- **Frosted background behind every privacy dialog.** The scrim now blurs the page behind it
+  (`backdrop-filter: blur(14px) saturate(120%)`, `-webkit-` prefixed, solid tint when unsupported),
+  so the workspace list and the chat behind cannot compete with the text in front. The panel itself
+  stays opaque, which keeps the copy crisp.
+- **A leak is reported, not swallowed.** When a boot reconcile could not disable a private bundle,
+  the failure only reached `lastError` and the attempt ended silently — the bundle stayed composed
+  in NORMAL. The thrown error is now a problem, boot retries three times 900 ms apart, and
+  `state.leaks` lists anything still enabled, with a red banner and a "resync" button in settings.
+
 ## 0.5.3 — 2026-11-30
 
 - **The spinner is round again.** It is a `<span>`, which is inline: `width`, `height` and

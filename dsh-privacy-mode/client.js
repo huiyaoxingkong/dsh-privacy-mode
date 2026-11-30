@@ -149,6 +149,8 @@ window.__ModuleLoader__.load({
         nativeCancelled: '已取消系统验证。',
         nativeUnavailable: '这台机器没有可用的系统验证方式。',
         nativeNotConfigured: '系统里还没有配置人脸 / 指纹 / PIN。',
+        leaksWarning: '常规模式下仍有被标记为隐私的插件处于启用状态：{names}。这是异常状态，请点右侧按钮重新同步。',
+        reconcileNow: '重新同步',
         credentialFailed: '指纹操作失败：{why}',
         unlockWithCredential: '用 {method} 解锁',
         setupRequired: '先设置密码或登记指纹，再进入隐私模式。',
@@ -285,6 +287,8 @@ window.__ModuleLoader__.load({
         nativeCancelled: 'The system check was cancelled.',
         nativeUnavailable: 'This machine offers no system verification.',
         nativeNotConfigured: 'No face, fingerprint or PIN is set up in the system.',
+        leaksWarning: 'These bundles are marked private but still composed in NORMAL: {names}. That is a fault — resync to fix it.',
+        reconcileNow: 'Resync',
         credentialFailed: 'The fingerprint step failed: {why}',
         unlockWithCredential: 'Unlock with {method}',
         setupRequired: 'Set a password or register a fingerprint before entering private mode.',
@@ -312,8 +316,14 @@ window.__ModuleLoader__.load({
 .dsh-privacy-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .dsh-privacy-icon-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
 .dsh-privacy-icon-btn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-.dsh-privacy-scrim { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0,0,0,.35); }
-.dsh-privacy-dialog { box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; width: min(720px, 100%); max-height: min(82vh, 900px); overflow: hidden; padding: 20px 22px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); border: 0.5px solid var(--dsw-alias-border-l2); box-shadow: var(--dsw-shadow-overlay, 0 18px 48px rgba(0,0,0,.28)); }
+/* Frosted glass behind the privacy dialogs: the page behind them is blurred, so a busy
+   workspace list cannot compete with the text in front. The -webkit- prefix comes first
+   for older Chromium builds; a solid tint is the fallback when neither is understood. */
+.dsh-privacy-scrim { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(8, 10, 14, .58); -webkit-backdrop-filter: blur(14px) saturate(120%); backdrop-filter: blur(14px) saturate(120%); animation: dsh-privacy-fade .16s ease-out; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .dsh-privacy-scrim { background: rgba(8, 10, 14, .82); }
+}
+.dsh-privacy-dialog { box-sizing: border-box; position: relative; display: flex; flex-direction: column; gap: 14px; width: min(720px, 100%); max-height: min(82vh, 900px); overflow: hidden; padding: 20px 22px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); border: 0.5px solid var(--dsw-alias-border-l2); box-shadow: var(--dsw-shadow-overlay, 0 18px 48px rgba(0,0,0,.28)); }
 .dsh-privacy-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .dsh-privacy-dialog-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
 .dsh-privacy-dialog-body { display: flex; flex-direction: column; gap: 22px; overflow: auto; padding-right: 2px; }
@@ -1381,6 +1391,24 @@ window.__ModuleLoader__.load({
       ]
 
       const body = h('div', { className: 'dsh-privacy-dialog-body' },
+        // A private bundle that is still composed in NORMAL is the one thing this
+        // plugin must never do silently; say it loudly and offer the retry.
+        (state.leaks?.length ?? 0) > 0
+          ? h('div', { className: 'dsh-privacy-section', 'data-testid': 'privacy-leak' },
+            h('p', { className: 'dsh-privacy-error' }, format(dict.leaksWarning, { names: (state.leaks ?? []).join(', ') })),
+            h('div', { className: 'dsh-privacy-inline' },
+              h('button', {
+                type: 'button',
+                className: 'dsh-privacy-button',
+                disabled: busy,
+                onClick: async () => {
+                  setBusy(true)
+                  await store.send('/reconcile', {})
+                  setBusy(false)
+                  await refresh()
+                },
+              }, dict.reconcileNow)))
+          : null,
         h('div', { className: 'dsh-privacy-section' },
           h('div', { className: 'dsh-privacy-section-head' }, h('span', { className: 'dsh-privacy-section-title' }, dict.modeSection)),
           h('div', { className: 'dsh-privacy-inline' },

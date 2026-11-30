@@ -204,6 +204,21 @@ export function createEngine({ store, config, services, log = () => {}, native =
     }
   }
 
+  /**
+   * Bundles that should be invisible in NORMAL but are composed right now.
+   * Empty is the only healthy answer; a non-empty list is surfaced in the UI.
+   */
+  function leaksNow() {
+    const current = state()
+    if (current.mode === 'private') return []
+    const cached = bundlesNow()
+    if (!Array.isArray(cached) || cached.length === 0) return []
+    return current.privateBundles.filter((name) => {
+      const bundle = cached.find((item) => item.name === name)
+      return bundle !== undefined && bundle.enabled === true
+    })
+  }
+
   function state() {
     return store.read()
   }
@@ -474,6 +489,14 @@ export function createEngine({ store, config, services, log = () => {}, native =
       hasPin: current.pin !== null,
       hasCredential: current.credential !== null,
       hasTotp: current.totp !== null,
+      /**
+       * Private bundles that are still composed while NORMAL is on; empty is healthy.
+       * Computed from the listing this call already awaited, not from the cache, so a
+       * failed toggle cannot be missed.
+       */
+      leaks: current.mode === 'private'
+        ? []
+        : current.privateBundles.filter((name) => bundles.some((bundle) => bundle.name === name && bundle.enabled === true)),
       /** Whether the host can raise the system dialog without the browser. */
       native: nativeCache,
       credential: publicCredential(current.credential),
@@ -679,6 +702,9 @@ export function createEngine({ store, config, services, log = () => {}, native =
       store.write(current)
       emitMode(current.mode)
       lastError = messageOf(error)
+      // The thrown error is a problem too: callers retry on a non-empty list, and a
+      // failed toggle that only reached `lastError` used to end the attempt silently.
+      if (!problems.some((item) => item.includes(lastError))) problems.push(lastError)
       audit(actor, origin, `${reason}-failed`, { error: lastError, problems })
       return { ok: false, rolledBack: true, mode: current.mode, error: lastError, problems }
     }
@@ -1352,6 +1378,15 @@ export function createEngine({ store, config, services, log = () => {}, native =
    * guards it, because an unlocked private profile after a restart is a leak, not
    * a convenience. `keepPrivateAcrossRestart` opts out.
    */
+  /**
+   * Boot reconciliation, retried.
+   *
+   * Disabling a bundle goes through the plugin manager, and at boot that call can fail
+   * once (`bundle "x" disable failed`) while the profile is still settling. A single
+   * attempt then left a private bundle *enabled* in NORMAL — the one thing this plugin
+   * promises never happens. So the boot path retries, and reports what is still wrong
+   * instead of logging and moving on.
+   */
   async function bootstrap() {
     const current = state()
     if (current.mode === 'private' && current.pin !== null && config.keepPrivateAcrossRestart !== true) {
@@ -1359,7 +1394,20 @@ export function createEngine({ store, config, services, log = () => {}, native =
       audit('system', 'boot', 'boot-relock', { from: 'private', reason: 'pin-guarded-private-does-not-survive-restart' })
     }
     unlockedAt = 0
-    return reconcile({ actor: 'system', origin: 'boot', reason: 'boot' })
+    const attempts = 3
+    let report = await reconcile({ actor: 'system', origin: 'boot', reason: 'boot' })
+    for (let index = 1; index < attempts && report.problems.length > 0; index += 1) {
+      log(`bootstrap retry ${index}/${attempts - 1}: ${report.problems.join('; ')}`)
+      await new Promise((resolve) => setTimeout(resolve, 900 * index))
+      report = await reconcile({ actor: 'system', origin: 'boot', reason: 'boot-retry' })
+    }
+    const leaked = leaksNow()
+    if (leaked.length > 0) {
+      // Do not pretend: the mode says NORMAL but these are composed anyway.
+      lastError = `被标记为隐私、但在常规模式下仍然启用的插件：${leaked.join(', ')}`
+      audit('system', 'boot', 'reconcile-incomplete', { bundles: leaked })
+    }
+    return report
   }
 
   return {

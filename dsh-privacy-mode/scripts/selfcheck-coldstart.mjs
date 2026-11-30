@@ -915,6 +915,46 @@ async function main() {
   })
   box16.cleanup()
 
+  // ---- 17. boot keeps trying, and says so when it cannot --------------------
+  // A single failed disable used to leave a private bundle enabled in NORMAL.
+  const flakyWorld = makeWorld()
+  const flakyBox = workspace()
+  const flakyStore = new PrivacyStore({ dir: flakyBox.dir, defaultMode: 'normal' })
+  const flakyEngine = createEngine({ store: flakyStore, config: config(), services: flakyWorld })
+  flakyEngine.mark('bundle', 'beta-plugin', 'private')
+  let failuresLeft = 2
+  const honestToggle = flakyWorld.pluginManager.setBundleEnabled.bind(flakyWorld.pluginManager)
+  flakyWorld.pluginManager.setBundleEnabled = (name, enabled) => {
+    if (name === 'beta-plugin' && enabled === false && failuresLeft > 0) {
+      failuresLeft -= 1
+      throw new Error('injected transient failure')
+    }
+    return honestToggle(name, enabled)
+  }
+  // The bundle starts enabled because the store says NORMAL and the profile kept it.
+  await flakyEngine.bootstrap()
+  check('boot retries a failed disable instead of leaking the bundle', () => {
+    assert.equal(failuresLeft, 0, 'the retries should have burned both failures')
+    assert.equal(flakyWorld.bundles.get('beta-plugin').enabled, false, 'the private bundle is still enabled')
+    assert.deepEqual(flakyEngine.snapshot().leaks ?? [], [])
+  })
+  flakyBox.cleanup()
+
+  const stuckWorld = makeWorld()
+  const stuckBox = workspace()
+  const stuckStore = new PrivacyStore({ dir: stuckBox.dir, defaultMode: 'normal' })
+  const stuckEngine = createEngine({ store: stuckStore, config: config(), services: stuckWorld })
+  stuckEngine.mark('bundle', 'beta-plugin', 'private')
+  const refuse = () => { throw new Error('always fails') }
+  stuckWorld.pluginManager.setBundleEnabled = (name, enabled) => (enabled === false ? refuse() : true)
+  await stuckEngine.bootstrap()
+  const stuckSnapshot = await stuckEngine.snapshot()
+  check('boot reports a bundle it could not hide', () => {
+    assert.deepEqual(stuckSnapshot.leaks, ['beta-plugin'])
+    assert.match(String(stuckEngine.state().lastError ?? stuckSnapshot.lastError ?? ''), /beta-plugin/u)
+  })
+  stuckBox.cleanup()
+
   // ---- report ----------------------------------------------------------------
   for (const result of results) {
     console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.ok ? '' : `\n      ${result.error}`}`)
