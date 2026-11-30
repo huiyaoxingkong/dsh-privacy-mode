@@ -373,20 +373,20 @@ window.__ModuleLoader__.load({
    the profile in the background and the page must stay usable while it does. */
 .dsh-privacy-busy { position: fixed; right: 18px; bottom: 18px; z-index: 55; display: flex; pointer-events: none; animation: dsh-privacy-fade .18s ease both; }
 .dsh-privacy-busy-card { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); border: .5px solid var(--dsw-alias-border-l2); box-shadow: var(--dsw-shadow-overlay, 0 18px 48px rgba(0, 0, 0, .28)); font-size: 12px; color: var(--dsw-alias-label-primary); }
-/* Loading: a square that turns. Two brand-coloured sides keep the outline readable
-   at 14px, where a single lit side reads as a stray tick. */
-.dsh-privacy-spinner { width: 14px; height: 14px; border-radius: 3.5px; border: 2px solid var(--dsw-alias-border-l3); border-top-color: var(--dsw-alias-brand-primary); border-right-color: var(--dsw-alias-brand-primary); animation: dsh-privacy-spin .78s cubic-bezier(.45, .05, .55, .95) infinite; will-change: transform; }
-.dsh-privacy-spinner[data-size="18"] { width: 18px; height: 18px; border-width: 2.5px; border-radius: 4.5px; }
+/* Loading: a circle. A bare <span> is inline, where width/height are ignored and the
+   borders collapse into a box — which is why the old spinner never looked round. */
+.dsh-privacy-spinner { display: inline-block; box-sizing: border-box; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--dsw-alias-border-l3); border-top-color: var(--dsw-alias-brand-primary); animation: dsh-privacy-spin .8s linear infinite; will-change: transform; vertical-align: middle; }
+.dsh-privacy-spinner[data-size="16"] { width: 16px; height: 16px; }
 @keyframes dsh-privacy-spin { to { transform: rotate(360deg); } }
-/* Settings: the sun leans towards the cursor instead of sitting dead still. */
-.dsh-privacy-sun { transition: transform .35s cubic-bezier(.3, .7, .4, 1); transform-origin: center; }
-.dsh-privacy-button:hover .dsh-privacy-sun,
-.dsh-privacy-chip:hover .dsh-privacy-sun { transform: rotate(45deg); }
+/* Settings: the standard cog; it turns a little under the cursor, like a knob. */
+.dsh-privacy-cog { transition: transform .3s cubic-bezier(.3, .7, .4, 1); transform-origin: center; }
+.dsh-privacy-button:hover .dsh-privacy-cog,
+.dsh-privacy-chip:hover .dsh-privacy-cog { transform: rotate(60deg); }
 @media (prefers-reduced-motion: reduce) {
   .dsh-privacy-spinner { animation-duration: 2.4s; }
-  .dsh-privacy-sun { transition: none; }
-  .dsh-privacy-button:hover .dsh-privacy-sun,
-  .dsh-privacy-chip:hover .dsh-privacy-sun { transform: none; }
+  .dsh-privacy-cog { transition: none; }
+  .dsh-privacy-button:hover .dsh-privacy-cog,
+  .dsh-privacy-chip:hover .dsh-privacy-cog { transform: none; }
 }
 @keyframes dsh-privacy-fade { from { opacity: 0; } to { opacity: 1; } }
 .dsh-privacy-chip[data-busy='true'] .dsh-privacy-dot { animation: dsh-privacy-pulse 1s ease-in-out infinite; }
@@ -1035,8 +1035,8 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** Settings: a sun, not a gear — a filled disc, eight even rays, and it turns on hover. */
-    function SunIcon({ size }) {
+    /** Settings: the conventional cog (Lucide/Feather "settings"), eight teeth and a hub. */
+    function CogIcon({ size }) {
       const px = size ?? 14
       return h(
         'svg',
@@ -1046,22 +1046,17 @@ window.__ModuleLoader__.load({
           height: px,
           fill: 'none',
           'aria-hidden': true,
-          className: 'dsh-privacy-sun',
+          className: 'dsh-privacy-cog',
           style: { display: 'block' },
         },
-        h('circle', { cx: 12, cy: 12, r: 4.15, fill: 'currentColor' }),
-        h(
-          'g',
-          { stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' },
-          h('path', { d: 'M12 5.6v3.8' }),
-          h('path', { d: 'M12 14.6v3.8' }),
-          h('path', { d: 'M5.6 12h3.8' }),
-          h('path', { d: 'M14.6 12h3.8' }),
-          h('path', { d: 'M7.47 7.47l2.1 2.1' }),
-          h('path', { d: 'M14.43 14.43l2.1 2.1' }),
-          h('path', { d: 'M16.53 7.47l-2.1 2.1' }),
-          h('path', { d: 'M9.57 14.43l-2.1 2.1' }),
-        ),
+        h('circle', { cx: 12, cy: 12, r: 3, stroke: 'currentColor', strokeWidth: 1.7 }),
+        h('path', {
+          d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z',
+          stroke: 'currentColor',
+          strokeWidth: 1.7,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
       )
     }
 
@@ -1681,7 +1676,7 @@ window.__ModuleLoader__.load({
           title: dict.settingsChip,
           'aria-label': dict.settingsChip,
           onClick: () => setUi({ open: true, target: 'manager' }),
-        }, h('style', null, CSS), h(SunIcon, { size: 14 }), dict.settingsChip)
+        }, h('style', null, CSS), h(CogIcon, { size: 14 }), dict.settingsChip)
       }))
 
       // Sidebar foot, button 1: the mode switch and nothing else. NORMAL asks for the
@@ -1724,7 +1719,7 @@ window.__ModuleLoader__.load({
           'data-busy': stuck ? 'true' : 'false',
           onClick,
         }, h('style', null, CSS), stuck
-          ? h('span', { className: 'dsh-privacy-spinner', 'data-size': '18' })
+          ? h('span', { className: 'dsh-privacy-spinner', 'data-size': '16' })
           : h(ShieldIcon, { size: 16 }))
       }))
 
@@ -1745,7 +1740,7 @@ window.__ModuleLoader__.load({
           title: dict.settingsChip,
           'aria-label': dict.settingsChip,
           onClick: () => setUi({ open: true, target: 'manager' }),
-        }, h('style', null, CSS), h(SunIcon, { size: 16 }))
+        }, h('style', null, CSS), h(CogIcon, { size: 16 }))
       }))
 
       // Settings page: PRIVATE only, for the same reason.

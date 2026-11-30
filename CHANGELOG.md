@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.3 — 2026-11-30
+
+- **The spinner is round again.** It is a `<span>`, which is inline: `width`, `height` and
+  `border-radius` were ignored, so the borders collapsed into a small box. It is now
+  `display: inline-block` with `border-box`, so it renders as the ordinary ring with one
+  brand-coloured arc.
+- **Settings uses the standard cog.** The previous glyph (a ring with eight short spokes) read as a
+  sun; it is now Lucide/Feather's `settings` path — eight teeth and a hub — turning 60° on hover.
+
 ## 0.5.2 — 2026-11-30
 
 - Spinner polish: the square carries two brand-coloured sides (one lit side read as a stray
