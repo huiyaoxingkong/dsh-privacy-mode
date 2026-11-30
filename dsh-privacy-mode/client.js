@@ -126,6 +126,7 @@ window.__ModuleLoader__.load({
         credentialUnavailableIp: '指纹/安全密钥只在 localhost 或 HTTPS 下可用，当前地址是 {host}。改用 http://localhost:<端口> 打开本页即可；密码解锁不受影响。',
         credentialUnavailableApi: '这个浏览器没有提供指纹接口（PublicKeyCredential），只能用密码。',
         credentialCancelled: '已取消系统验证。',
+        credentialVerifyFailed: '系统验证没有通过，已撤销刚才的开启。',
         credentialFailed: '指纹操作失败：{why}',
         unlockWithCredential: '用 {method} 解锁',
         setupRequired: '先设置密码或登记指纹，再进入隐私模式。',
@@ -239,6 +240,7 @@ window.__ModuleLoader__.load({
         credentialUnavailableIp: 'Fingerprint and security keys work only on localhost or HTTPS; this page is {host}. Open http://localhost:PORT instead — the password keeps working either way.',
         credentialUnavailableApi: 'This browser exposes no fingerprint API (PublicKeyCredential), so only the password is available.',
         credentialCancelled: 'The system check was cancelled.',
+        credentialVerifyFailed: 'The system check did not pass, so the verifier was turned off again.',
         credentialFailed: 'The fingerprint step failed: {why}',
         unlockWithCredential: 'Unlock with {method}',
         setupRequired: 'Set a password or register a fingerprint before entering private mode.',
@@ -448,6 +450,7 @@ window.__ModuleLoader__.load({
     function credentialFailure(dict, result) {
       const code = String(result?.error ?? '')
       if (code === 'cancelled') return dict.credentialCancelled
+      if (code === 'verify-failed') return dict.credentialVerifyFailed
       if (code === 'webauthn-unavailable') return webAuthnHint(dict) ?? dict.credentialUnavailableApi
       return format(dict.credentialFailed, { why: code === '' ? 'unknown' : code })
     }
@@ -516,9 +519,14 @@ window.__ModuleLoader__.load({
         ...purpose === undefined ? {} : { purpose },
       })
       if (!stored.ok || purpose !== undefined) return stored
-      // Prove the new verifier end to end before reporting success.
+      // Prove the new verifier end to end before reporting success. If that proof is
+      // refused, the stored credential goes away again: reporting an error while the
+      // section shows "on" would be a state the user cannot explain.
       const proof = await assertionFor(store, { purpose: 'verify' })
-      if (!proof.ok) return proof
+      if (!proof.ok) {
+        await store.send('/webauthn/remove', {})
+        return { ...proof, result: { ...(proof.result ?? {}), error: 'verify-failed' } }
+      }
       return { ...stored, result: { ...(stored.result ?? {}), verified: true } }
     }
 

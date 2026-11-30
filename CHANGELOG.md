@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 — 2026-11-30
+
+- Turning the verifier on rolls back if the confirming system check is refused: the credential
+  is removed again, so the UI never shows "on" after reporting a failure.
+
 ## 0.4.0 — 2026-11-30
 
 - The verifier is the operating system's own dialog, named for the platform it runs on:
