@@ -1,7 +1,19 @@
 # Authenticator 动态验证码：可行性结论
 
-> 状态：**已验证可行，原型已跑通，尚未接入 UI/路由。**
-> 原型：`lib/totp.js`（零依赖）、`scripts/check-totp.mjs`（9 项断言）。
+> 状态：**已验证并接入（0.5.0）。** 引擎、路由、设置页、解锁与找回弹窗都已接上。
+> 原型：`lib/totp.js`（零依赖）、`scripts/check-totp.mjs`（9 项断言）、
+> `scripts/crosscheck-totp.py`（独立实现对照 200 组向量）。
+
+## 0. 现在的三种进入方式
+
+| 方式 | 需要浏览器提供 | 凭证强度 |
+|---|---|---|
+| 密码（scrypt） | 无 | 共享秘密，本机可验 |
+| 系统弹窗（Windows Hello / Touch ID） | **不需要** `PublicKeyCredential`：Host 直接调 WinRT / Electron | 布尔裁定，等于前台锁 |
+| 验证器 App（TOTP） | 无 | 共享秘密 + 单次 + 限速 |
+| ~~WebAuthn 平台验证器~~ | 需要 `PublicKeyCredential`（本机浏览器没有） | 非对称签名，最强 |
+
+WebAuthn 那条路仍然保留：浏览器一旦提供接口，就用签名；没有就自动落到上表第二、三行。
 
 ## 1. 结论
 
