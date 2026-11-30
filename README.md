@@ -25,9 +25,11 @@ PRIVATE  everything composed again; private chats readable, tagged and listed by
 - **One switch, three planes.** A bundle marked private stops being composed — not disabled,
   absent — so its tools never reach the tool catalog. Workspaces and sessions of a private
   workspace are archived through DSH's own registry, never deleted.
-- **Locked entry.** A password (scrypt, no plaintext) or a platform authenticator (Windows Hello /
-  Touch ID, verified with ES256 signatures on the host) gates PRIVATE. A forgotten password can be
-  recovered through the computer's own PIN, which also issues a single-use reset token.
+- **Locked entry.** A password (scrypt, no plaintext) or the operating system's own
+  verification dialog — Windows Hello, Touch ID, or a security key when the machine has no
+  built-in verifier — gates PRIVATE. Turning that on runs one system check immediately, so
+  "enabled" means it already answered once; a forgotten password is recovered through the same
+  dialog, which issues a single-use reset token.
 - **Per-chat privacy.** The button under the composer marks *this* conversation: it leaves the
   workspace tree, and its content stays frosted outside PRIVATE.
 - **Grouped navigation.** Inside PRIVATE the workspace list is split into 常规工作区 and 隐私工作区,

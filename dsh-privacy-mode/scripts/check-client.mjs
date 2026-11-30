@@ -148,13 +148,53 @@ async function render(mode, host = 'localhost', jobStatus = null, options = {}) 
     addEventListener() {},
   }
   globalThis.fetch = async (url, init) => {
-    requests.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body })
-    return {
-      ok: true,
-      status: 200,
-      json: async () => (String(url).includes('/audit') ? { path: '', entries: [] } : state),
+    const target = String(url)
+    requests.push({ url: target, method: init?.method ?? 'GET', body: init?.body })
+    const respond = (payload) => ({ ok: true, status: 200, json: async () => payload })
+    // The WebAuthn routes need plausible handshakes: the client base64url-decodes the
+    // challenge and echoes it back inside clientDataJSON.
+    if (target.includes('/webauthn/register/begin')) {
+      return respond({ ok: true, challenge: 'AAAA', user: { name: 'dsh-privacy-mode', displayName: 'DSH' }, rp: { name: 'DeepSeek Harness' } })
     }
+    if (target.includes('/webauthn/assert/begin')) {
+      return respond({ ok: true, challenge: 'BBBB', allowCredentials: [{ type: 'public-key', id: 'AAAA' }] })
+    }
+    if (target.includes('/webauthn/register/finish')) return respond({ ok: true, credential: { id: 'AAAA' } })
+    if (target.includes('/webauthn/assert/finish')) return respond({ ok: true, verified: true })
+    if (target.includes('/audit')) return respond({ path: '', entries: [] })
+    return respond(state)
   }
+
+  // A stand-in authenticator: records whether the browser asked for the platform
+  // dialog (Windows Hello / Touch ID) or a cross-platform security key, and whether the
+  // flow ran an assertion right after registration.
+  const webauthn = []
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      platform: 'Win32',
+      credentials: {
+        async create({ publicKey }) {
+          webauthn.push({ kind: 'create', attachment: publicKey?.authenticatorSelection?.authenticatorAttachment ?? null })
+          return {
+            rawId: new Uint8Array([1, 2]),
+            response: { clientDataJSON: new Uint8Array([1]), attestationObject: new Uint8Array([2]) },
+          }
+        },
+        async get() {
+          webauthn.push({ kind: 'get' })
+          return {
+            rawId: new Uint8Array([1, 2]),
+            response: { clientDataJSON: new Uint8Array([1]), authenticatorData: new Uint8Array([2]), signature: new Uint8Array([3]) },
+          }
+        },
+      },
+    },
+  })
+  globalThis.window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable =
+    async () => options.platform !== false
+
 
   await import(`${pathToFileURL(resolve(pluginDir, 'client.js')).href}?run=${importCounter++}`)
   const mod = captured.factory(() => React)
@@ -213,15 +253,15 @@ async function render(mode, host = 'localhost', jobStatus = null, options = {}) 
       rendered.set(id, null)
     }
   }
-  return { entries, rendered, problems, calls, requests }
+  return { entries, rendered, problems, calls, requests, webauthn }
 }
 
 function marks(requests) {
   return requests.filter((request) => request.url.includes('/mark') && request.method === 'POST')
 }
 
-async function report(mode) {
-  const { entries, rendered, problems, calls, requests } = await render(mode)
+async function report(mode, options = {}) {
+  const { entries, rendered, problems, calls, requests, webauthn } = await render(mode, 'localhost', null, options)
   console.log(`\n=== ${mode.toUpperCase()} (${entries.length} slot registrations) ===`)
   for (const [id, node] of rendered) {
     const text = textOf(node).join(' ').replace(/\s+/g, ' ').trim()
@@ -291,6 +331,20 @@ async function report(mode) {
     const posted = marks(requests).slice(before)
     checks.push(['clicking the chip marks this conversation', posted.length === 1 && String(posted[0].body).includes('s-3')])
     checks.push(['the chip never switches the profile mode', !requests.some((request) => request.url.includes('/switch'))])
+
+    // Turning the verifier on must raise the system dialog and prove it right away.
+    const enableButtons = findNodes(rendered.get('settings.section#privacy-mode'),
+      (node) => node.type === 'button' && textOf(node).join('').includes('开启'))
+    checks.push(['the settings entry names the system dialog', enableButtons.length > 0])
+    try {
+      enableButtons[0]?.props?.onClick?.()
+    } catch (error) {
+      problems.push(`enable click threw: ${error?.message}`)
+    }
+    await sleep(150)
+    checks.push(['turning it on raises the system registration dialog', webauthn.some((call) => call.kind === 'create')])
+    checks.push(['turning it on verifies through the system dialog', webauthn.some((call) => call.kind === 'get')])
+    checks.push(['the verification reaches the host', requests.some((request) => request.url.includes('/webauthn/assert/finish') && String(request.body ?? '').includes('verify'))])
   }
   for (const [label, ok] of checks) console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`)
   if (problems.length > 0) for (const problem of problems) console.log(`  ! ${problem}`)
@@ -299,6 +353,24 @@ async function report(mode) {
 
 const normal = await report('normal')
 const privateMode = await report('private')
+
+// A machine without a built-in verifier still gets the system dialog — for a
+// cross-platform security key instead of Hello / Touch ID.
+const fallback = await render('private', 'localhost', null, { platform: false })
+const fallbackButtons = findNodes(fallback.rendered.get('settings.section#privacy-mode'),
+  (node) => node.type === 'button' && textOf(node).join('').includes('开启'))
+try {
+  fallbackButtons[0]?.props?.onClick?.()
+} catch (error) {
+  fallback.problems.push(`fallback click threw: ${error?.message}`)
+}
+await sleep(150)
+const fallbackChecks = [
+  ['a machine without Hello asks for a security key', fallback.webauthn.some((call) => call.kind === 'create' && call.attachment === 'cross-platform')],
+  ['the security key is verified too', fallback.webauthn.some((call) => call.kind === 'get')],
+]
+console.log('\n=== PRIVATE without a platform authenticator ===')
+for (const [label, ok] of fallbackChecks) console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`)
 
 // If the shadow cannot be registered, the shipped list stays and every other surface
 // must keep working — a failed nicety may never take the plugin down.
@@ -360,6 +432,7 @@ console.log('\n=== NORMAL with a private workspace chat open ===')
 for (const [label, ok] of workspaceChecks) console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`)
 
 const ok = normal && privateMode
+  && fallbackChecks.every(([, passed]) => passed) && fallback.problems.length === 0
   && markedChecks.every(([, passed]) => passed) && markedCase.problems.length === 0
   && workspaceChecks.every(([, passed]) => passed) && workspaceCase.problems.length === 0
   && conflictChecks.every(([, passed]) => passed)

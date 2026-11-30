@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 — 2026-11-30
+
+- The verifier is the operating system's own dialog, named for the platform it runs on:
+  Windows Hello on Windows, Touch ID on macOS, the system fingerprint on Android, and a
+  cross-platform security key when no built-in verifier exists
+  (`isUserVerifyingPlatformAuthenticatorAvailable`).
+- Turning it on in settings now runs a system verification immediately, so the feature reports
+  "on" only after the dialog answered; the host records `credential-verified` for it.
+- A failed platform registration falls back to a security key once, instead of reporting the raw
+  browser error.
+- Checks: 59 engine cases (verification does not switch modes or mint tokens) and client coverage
+  for both the platform and the security-key path.
+
 ## 0.3.0 — 2026-11-30
 
 Documentation and demo release; no behaviour change against 0.2.0.

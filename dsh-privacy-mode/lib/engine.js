@@ -1014,10 +1014,18 @@ export function createEngine({ store, config, services, log = () => {} }) {
         host,
       }))
     } catch (error) {
-      audit(actor, origin, purpose === 'recover' ? 'recover-rejected' : 'unlock-rejected', { reason: messageOf(error) })
+      const action = purpose === 'recover'
+        ? 'recover-rejected'
+        : purpose === 'verify' ? 'credential-verify-rejected' : 'unlock-rejected'
+      audit(actor, origin, action, { reason: messageOf(error) })
       return { ok: false, error: messageOf(error) }
     }
     store.write({ ...current, credential: { ...current.credential, signCount } })
+    if (purpose === 'verify') {
+      // "Turn it on" runs this: the system dialog answered, so the credential works.
+      audit(actor, origin, 'credential-verified', { signCount })
+      return { ok: true, verified: true, signCount }
+    }
     if (purpose === 'recover') {
       audit(actor, origin, 'recover-verified', {})
       return { ok: true, recovery: issueRecovery() }

@@ -117,17 +117,17 @@ window.__ModuleLoader__.load({
         pinConfirmMismatch: '两次输入的密码不一致。',
         pinSetupDone: '密码已设置。',
         credentialSection: '指纹 / 安全密钥',
-        credentialSet: '已登记。进入隐私模式可以用系统指纹（Windows Hello / Touch ID）解锁。',
-        credentialUnset: '未登记。登记后可用系统指纹或安全密钥解锁，不必每次输密码。',
-        credentialAdd: '登记指纹 / 安全密钥',
+        credentialSet: '已开启：进入隐私模式时由 {method} 验证。',
+        credentialUnset: '未开启。开启时由系统弹窗验证一次，之后进入隐私模式都用它，不必输密码。',
+        credentialAdd: '用 {method} 开启',
         credentialRemove: '移除',
-        credentialAdded: '已登记。',
+        credentialAdded: '已开启，并通过 {method} 验证。',
         credentialRemoved: '已移除。',
         credentialUnavailableIp: '指纹/安全密钥只在 localhost 或 HTTPS 下可用，当前地址是 {host}。改用 http://localhost:<端口> 打开本页即可；密码解锁不受影响。',
         credentialUnavailableApi: '这个浏览器没有提供指纹接口（PublicKeyCredential），只能用密码。',
         credentialCancelled: '已取消系统验证。',
         credentialFailed: '指纹操作失败：{why}',
-        unlockWithCredential: '用指纹解锁',
+        unlockWithCredential: '用 {method} 解锁',
         setupRequired: '先设置密码或登记指纹，再进入隐私模式。',
         forgotPassword: '忘记密码？',
         recoverTitle: '用电脑 PIN 找回',
@@ -230,17 +230,17 @@ window.__ModuleLoader__.load({
         pinConfirmMismatch: 'The two entries do not match.',
         pinSetupDone: 'Password set.',
         credentialSection: 'Fingerprint / security key',
-        credentialSet: 'Registered. Entering private mode can use Windows Hello or Touch ID.',
-        credentialUnset: 'Not registered. Register one to unlock with the system fingerprint instead of typing a password.',
-        credentialAdd: 'Register fingerprint / security key',
+        credentialSet: 'On. Entering private mode is verified by {method}.',
+        credentialUnset: 'Off. Turning it on runs one system verification; after that entering private mode uses it instead of the password.',
+        credentialAdd: 'Turn on with {method}',
         credentialRemove: 'Remove',
-        credentialAdded: 'Registered.',
+        credentialAdded: 'On, and verified through {method}.',
         credentialRemoved: 'Removed.',
         credentialUnavailableIp: 'Fingerprint and security keys work only on localhost or HTTPS; this page is {host}. Open http://localhost:PORT instead — the password keeps working either way.',
         credentialUnavailableApi: 'This browser exposes no fingerprint API (PublicKeyCredential), so only the password is available.',
         credentialCancelled: 'The system check was cancelled.',
         credentialFailed: 'The fingerprint step failed: {why}',
-        unlockWithCredential: 'Unlock with fingerprint',
+        unlockWithCredential: 'Unlock with {method}',
         setupRequired: 'Set a password or register a fingerprint before entering private mode.',
         forgotPassword: 'Forgot the password?',
         recoverTitle: 'Recover with the computer PIN',
@@ -401,6 +401,41 @@ window.__ModuleLoader__.load({
       return webAuthnStatus().ok
     }
 
+    /** What this operating system calls its own verification dialog. */
+    function platformName() {
+      if (typeof navigator === 'undefined') return '系统验证'
+      const ua = String(navigator.userAgent ?? '')
+      const platform = String(navigator.platform ?? '')
+      if (/Windows/u.test(ua) || /^Win/u.test(platform)) return 'Windows Hello'
+      if (/iPhone|iPad|Macintosh|Mac OS/u.test(ua) || /^Mac/u.test(platform)) return 'Touch ID'
+      if (/Android/u.test(ua)) return '系统指纹'
+      return '系统验证'
+    }
+
+    let platformProbe = null
+
+    /**
+     * Whether this machine has a built-in verifier at all (Hello, Touch ID, a phone's
+     * biometric). Cross-platform security keys still work without it, so the answer
+     * picks the dialog, never whether the feature exists.
+     */
+    function platformAvailable() {
+      if (platformProbe !== null) return platformProbe
+      const api = typeof window === 'undefined' ? undefined : window.PublicKeyCredential
+      if (typeof api?.isUserVerifyingPlatformAuthenticatorAvailable !== 'function') {
+        platformProbe = Promise.resolve(false)
+        return platformProbe
+      }
+      platformProbe = Promise.resolve(api.isUserVerifyingPlatformAuthenticatorAvailable())
+        .then((value) => value === true, () => false)
+      return platformProbe
+    }
+
+    /** The method the next prompt will actually use, for the button copy. */
+    function credentialMethod() {
+      return platformName()
+    }
+
     function webAuthnHint(dict) {
       const status = webAuthnStatus()
       if (status.ok) return null
@@ -425,10 +460,20 @@ window.__ModuleLoader__.load({
       return error instanceof Error ? error.message : String(error)
     }
 
+    /**
+     * Register a verifier and prove it immediately.
+     *
+     * The dialog is always the operating system's own: `authenticatorAttachment:
+     * 'platform'` raises Windows Hello (PIN, fingerprint, face) or Touch ID, and a
+     * machine without one falls back to a cross-platform security key. After the
+     * credential is stored, one assertion runs right away — "turn it on" must mean the
+     * system control already answered, not that it might work later.
+     */
     async function registerCredential(store, purpose) {
       const begin = await store.send('/webauthn/register/begin', {})
       if (!begin.ok) return begin
-      const publicKey = {
+      const platform = await platformAvailable()
+      const base = {
         challenge: fromBase64Url(begin.result.challenge),
         rp: { name: begin.result.rp?.name ?? 'DeepSeek Harness' },
         user: {
@@ -437,27 +482,44 @@ window.__ModuleLoader__.load({
           displayName: begin.result.user?.displayName ?? 'DSH',
         },
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
-        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
         timeout: 60000,
         attestation: 'none',
       }
-      const created = await (async () => {
+      const attempt = async (attachment) => {
+        const publicKey = {
+          ...base,
+          authenticatorSelection: { authenticatorAttachment: attachment, userVerification: 'required', residentKey: 'preferred' },
+        }
         try {
           return await navigator.credentials.create({ publicKey })
         } catch (error) {
           return { error }
         }
-      })()
+      }
+      let created = await attempt(platform ? 'platform' : 'cross-platform')
       if (created instanceof Error || created?.error !== undefined) {
-        return { ok: false, result: { error: credentialErrorCode(created.error ?? created) }, status: 0 }
+        const code = credentialErrorCode(created.error ?? created)
+        // Hello not configured (or the platform authenticator is missing after all):
+        // one retry as a security key, which still verifies through the system dialog.
+        if (platform && code === 'cancelled') {
+          created = await attempt('cross-platform')
+        }
+        if (created instanceof Error || created?.error !== undefined) {
+          return { ok: false, result: { error: credentialErrorCode(created.error ?? created) }, status: 0 }
+        }
       }
       if (created === null) return { ok: false, result: { error: 'cancelled' }, status: 0 }
-      return store.send('/webauthn/register/finish', {
+      const stored = await store.send('/webauthn/register/finish', {
         challenge: begin.result.challenge,
         clientDataJSON: toBase64Url(created.response.clientDataJSON),
         attestationObject: toBase64Url(created.response.attestationObject),
         ...purpose === undefined ? {} : { purpose },
       })
+      if (!stored.ok || purpose !== undefined) return stored
+      // Prove the new verifier end to end before reporting success.
+      const proof = await assertionFor(store, { purpose: 'verify' })
+      if (!proof.ok) return proof
+      return { ...stored, result: { ...(stored.result ?? {}), verified: true } }
     }
 
     /**
@@ -862,7 +924,7 @@ window.__ModuleLoader__.load({
           h('button', { type: 'submit', className: 'dsh-privacy-button dsh-privacy-primary', disabled: busy || !ready },
             busy ? dict.switching : dict.confirm),
           canUseCredential
-            ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: onCredential }, dict.credentialAdd)
+            ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: onCredential }, format(dict.credentialAdd, { method: platformName() }))
             : null),
       )
     }
@@ -1081,7 +1143,7 @@ window.__ModuleLoader__.load({
         try {
           const outcome = await registerCredential(store)
           setBusy(false)
-          setMessage(outcome.ok ? dict.credentialAdded : credentialFailure(dict, outcome.result))
+          setMessage(outcome.ok ? format(dict.credentialAdded, { method: platformName() }) : credentialFailure(dict, outcome.result))
         } catch (error) {
           setBusy(false)
           setMessage(format(dict.credentialFailed, { why: error instanceof Error ? error.message : String(error) }))
@@ -1168,14 +1230,16 @@ window.__ModuleLoader__.load({
 
         h('div', { className: 'dsh-privacy-section' },
           h('div', { className: 'dsh-privacy-section-head' }, h('span', { className: 'dsh-privacy-section-title' }, dict.credentialSection)),
-          h('p', { className: 'dsh-privacy-hint' }, state.hasCredential ? dict.credentialSet : dict.credentialUnset),
+          h('p', { className: 'dsh-privacy-hint' }, state.hasCredential
+            ? format(dict.credentialSet, { method: platformName() })
+            : format(dict.credentialUnset, { method: platformName() })),
           state.hasCredential
             ? h('p', { className: 'dsh-privacy-hint' }, `${dict.auditPath}: ${state.credential?.createdAt ?? ''}`)
             : null,
           h('div', { className: 'dsh-privacy-inline' },
             state.hasCredential
               ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: removeCredential }, dict.credentialRemove)
-              : h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy || !webAuthnReady(), onClick: addCredential }, dict.credentialAdd)),
+              : h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy || !webAuthnReady(), onClick: addCredential }, format(dict.credentialAdd, { method: platformName() }))),
           webAuthnReady() ? null : h('p', { className: 'dsh-privacy-hint' }, webAuthnHint(dict))),
 
         ...sections.map((section) => {
@@ -1715,7 +1779,7 @@ window.__ModuleLoader__.load({
             busy,
             error,
             onCredential: canUseCredential ? withCredential : null,
-            credentialLabel: dict.unlockWithCredential,
+            credentialLabel: format(dict.unlockWithCredential, { method: platformName() }),
             onForgot: () => { setError(''); setUi({ open: true, target: 'recover' }) },
           }))
         }

@@ -665,6 +665,27 @@ async function main() {
     host,
     purpose: 'recover',
   })
+
+  // Turning the verifier on runs the same assertion with purpose 'verify': it proves
+  // the system dialog answered, and must neither switch the mode nor mint a token.
+  const beginVerify = engine10.beginAssertion()
+  const verifyClientData = JSON.stringify({ type: 'webauthn.get', challenge: beginVerify.challenge, origin })
+  const verifyData = assertionAuthData({ host, signCount: 3 })
+  const verified = engine10.finishAssertion({
+    challenge: beginVerify.challenge,
+    clientDataJSON: b64u(verifyClientData),
+    authenticatorData: b64u(verifyData),
+    signature: b64u(signAssertion({ privateKey: key10.privateKey, authenticatorData: verifyData, clientDataJSON: verifyClientData })),
+    host,
+    purpose: 'verify',
+  })
+  check('verify: turning it on proves the system dialog works', () => {
+    assert.equal(verified.ok, true, JSON.stringify(verified))
+    assert.equal(verified.verified, true)
+    assert.equal(verified.recovery, undefined, 'a verification is not a recovery')
+    assert.equal(store10.read().mode, 'normal', 'a verification never switches the mode')
+    assert.equal(store10.read().credential.signCount, 3)
+  })
   check('recovery: a verified gesture returns a one-time token and does not switch', () => {
     assert.equal(recovered.ok, true, JSON.stringify(recovered))
     assert.equal(typeof recovered.recovery, 'string')
