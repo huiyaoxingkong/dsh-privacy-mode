@@ -31,6 +31,16 @@ jobs:
         working-directory: dsh-privacy-mode
         run: node scripts/check-client.mjs
 
+      # RFC 6238 / RFC 4226 vectors, clock skew, replay and the otpauth URI.
+      - name: Authenticator codes
+        working-directory: dsh-privacy-mode
+        run: node scripts/check-totp.mjs
+
+      # The same 200 vectors recomputed with Python's own HMAC-SHA1.
+      - name: Authenticator codes, independent implementation
+        working-directory: dsh-privacy-mode
+        run: python3 scripts/crosscheck-totp.py
+
       # Skips itself (exit 0) when no DSH installation is present, which is the case here.
       - name: Preset drift
         working-directory: dsh-privacy-mode
