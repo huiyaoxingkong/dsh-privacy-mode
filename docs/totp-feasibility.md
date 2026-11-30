@@ -94,6 +94,8 @@ PIN/解锁弹窗里多一个「用验证码」页签。
 
 ```bash
 node scripts/check-totp.mjs          # 9 项：RFC 向量 + 窗口 + 重放 + URI
-node _audit/totp-make-vectors.mjs    # 200 组随机向量
-python _audit/py_totp_check.py       # 独立实现对照（输出 MATCH）
+python scripts/crosscheck-totp.py    # 200 组固定向量，用独立实现逐条对照（输出 MATCH）
 ```
+
+`scripts/totp-vectors.json` 是 200 组固定向量（随机种子 + 时间戳 + Node 算出的码），
+所以对照是可复现的，不依赖当场随机。
