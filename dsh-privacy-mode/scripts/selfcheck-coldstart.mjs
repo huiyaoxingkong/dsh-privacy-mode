@@ -856,6 +856,65 @@ async function main() {
   })
   box15.cleanup()
 
+  // ---- 16. the operating system's own dialog --------------------------------
+  // The engine takes the verifier as a dependency so this section never touches the
+  // real Hello dialog; it asserts the wiring, the purposes and the refusal path.
+  const world16 = makeWorld()
+  const box16 = workspace()
+  const store16 = new PrivacyStore({ dir: box16.dir, defaultMode: 'normal' })
+  let nativeVerdict = { ok: true }
+  const nativeCalls = []
+  const nativeFake = {
+    platform: 'win32',
+    label: 'Windows Hello',
+    status: async () => ({ platform: 'win32', label: 'Windows Hello', available: true, reason: 'available' }),
+    verify: async (message) => {
+      nativeCalls.push(message)
+      return nativeVerdict
+    },
+  }
+  const engine16 = createEngine({ store: store16, config: config(), services: world16, native: nativeFake })
+  const probed = await engine16.probeNative()
+  check('native: the host reports the system dialog it can raise', () => {
+    assert.equal(probed.available, true, JSON.stringify(probed))
+    assert.equal(probed.label, 'Windows Hello')
+    assert.equal(engine16.nativeStatus().available, true)
+  })
+
+  const nativeVerify = await engine16.finishNative({ purpose: 'verify' })
+  check('native: a verdict can prove the dialog works without switching', () => {
+    assert.equal(nativeVerify.ok, true, JSON.stringify(nativeVerify))
+    assert.equal(nativeVerify.verified, true)
+    assert.equal(store16.read().mode, 'normal')
+    assert.equal(store16.read().credential, null, 'the native dialog stores no credential')
+  })
+
+  nativeVerdict = { ok: false, reason: 'cancelled' }
+  const nativeRefused = await engine16.finishNative({ purpose: 'verify' })
+  check('native: a cancelled dialog unlocks nothing', () => {
+    assert.equal(nativeRefused.ok, false)
+    assert.equal(nativeRefused.error, 'native-cancelled')
+    assert.equal(engine16.state().mode, 'normal')
+  })
+
+  nativeVerdict = { ok: true }
+  const nativeRecover = await engine16.finishNative({ purpose: 'recover' })
+  check('native: a verified dialog can issue a recovery token', () => {
+    assert.equal(nativeRecover.ok, true, JSON.stringify(nativeRecover))
+    assert.equal(typeof nativeRecover.recovery, 'string')
+  })
+
+  const noNative = createEngine({ store: store16, config: config(), services: world16 })
+  const missing = await noNative.finishNative({ purpose: 'verify' })
+  const missingProbe = await noNative.probeNative()
+  check('native: without a verifier the feature reports unavailable', () => {
+    assert.equal(missing.ok, false)
+    assert.equal(missing.error, 'native-unavailable')
+    assert.equal(missingProbe.available, false)
+    assert.equal(missingProbe.reason, 'unsupported')
+  })
+  box16.cleanup()
+
   // ---- report ----------------------------------------------------------------
   for (const result of results) {
     console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.ok ? '' : `\n      ${result.error}`}`)

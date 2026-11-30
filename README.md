@@ -25,11 +25,12 @@ PRIVATE  everything composed again; private chats readable, tagged and listed by
 - **One switch, three planes.** A bundle marked private stops being composed — not disabled,
   absent — so its tools never reach the tool catalog. Workspaces and sessions of a private
   workspace are archived through DSH's own registry, never deleted.
-- **Locked entry.** A password (scrypt, no plaintext) or the operating system's own
-  verification dialog — Windows Hello, Touch ID, or a security key when the machine has no
-  built-in verifier — gates PRIVATE. Turning that on runs one system check immediately, so
-  "enabled" means it already answered once; a forgotten password is recovered through the same
-  dialog, which issues a single-use reset token.
+- **Locked entry.** A password (scrypt, no plaintext), the operating system's own dialog, or an
+  authenticator app's six-digit code gates PRIVATE. The OS dialog is raised by the **host** when the
+  page cannot: Windows Hello through WinRT `UserConsentVerifier`, Touch ID through Electron's
+  `systemPreferences.promptTouchID` — so a browser without `PublicKeyCredential` still gets a real
+  system prompt. Turning that on verifies through the dialog immediately (or, for the authenticator
+  app, with the first code), and a refused check undoes the enrolment.
 - **Per-chat privacy.** The button under the composer marks *this* conversation: it leaves the
   workspace tree, and its content stays frosted outside PRIVATE.
 - **Grouped navigation.** Inside PRIVATE the workspace list is split into 常规工作区 and 隐私工作区,

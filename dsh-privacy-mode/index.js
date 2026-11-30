@@ -13,6 +13,7 @@
  * are resolved by the Loader for plugin *rows*, not by Node for `import`).
  */
 import { createEngine } from './lib/engine.js'
+import { createNativeVerifier } from './lib/native-verify.js'
 import { registerRoutes } from './lib/routes.js'
 import { defaultDataDir, PrivacyStore } from './lib/store.js'
 import { registerPrivacyTool } from './tools.js'
@@ -67,7 +68,11 @@ export function apply(ctx, rawConfig) {
     workingDirectory: ctx.get('workingDirectory'),
     settings: ctx.get('settings'),
   }
-  const engine = createEngine({ store, config, services, log })
+  // The OS dialog is a host capability, not a browser one: this is what still works
+  // when the page has no PublicKeyCredential.
+  const native = createNativeVerifier({ log })
+  const engine = createEngine({ store, config, services, log, native })
+  void engine.probeNative()
 
   ctx.effect(() => registerRoutes(ctx, { engine, log }), 'privacy-mode: routes')
 

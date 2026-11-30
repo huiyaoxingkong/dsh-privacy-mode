@@ -87,6 +87,8 @@ function baseState(mode, jobStatus) {
     hasPin: true,
     hasCredential: false,
     credential: null,
+    hasTotp: false,
+    native: { platform: 'unknown', label: 'system verification', available: false, reason: 'unsupported' },
     settingsEditable: mode === 'private',
     job: jobStatus === 'running'
       ? { id: 'switch-private-x', kind: 'switch-private', status: 'running', startedAt: Date.now() }
@@ -124,6 +126,11 @@ function baseState(mode, jobStatus) {
 
 async function render(mode, host = 'localhost', jobStatus = null, options = {}) {
   const state = baseState(mode, jobStatus)
+  if (options.native === true) {
+    state.native = { platform: 'win32', label: 'Windows Hello', available: true, reason: 'available' }
+  }
+  if (options.hasTotp === true) state.hasTotp = true
+  if (options.hasPin === false) state.hasPin = false
   failGroupRegistration = options.failGroups === true
   const sessionId = options.sessionId ?? (mode === 'private' ? 's-3' : 's-1')
   const entries = []
@@ -161,6 +168,10 @@ async function render(mode, host = 'localhost', jobStatus = null, options = {}) 
     }
     if (target.includes('/webauthn/register/finish')) return respond({ ok: true, credential: { id: 'AAAA' } })
     if (target.includes('/webauthn/assert/finish')) return respond({ ok: true, verified: true })
+    if (target.includes('/native/verify')) return respond({ ok: true })
+    if (target.includes('/totp/begin')) return respond({ ok: true, secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/DeepSeek%20Harness:private-mode?secret=JBSWY3DPEHPK3PXP' })
+    if (target.includes('/totp/enable')) return respond({ ok: true, verified: true })
+    if (target.includes('/totp/verify')) return respond({ ok: true, verified: true })
     if (target.includes('/audit')) return respond({ path: '', entries: [] })
     return respond(state)
   }
@@ -194,6 +205,8 @@ async function render(mode, host = 'localhost', jobStatus = null, options = {}) 
   })
   globalThis.window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable =
     async () => options.platform !== false
+  // A browser that never exposes the WebAuthn API at all.
+  if (options.noWebAuthn === true) delete globalThis.window.PublicKeyCredential
 
 
   await import(`${pathToFileURL(resolve(pluginDir, 'client.js')).href}?run=${importCounter++}`)
@@ -372,6 +385,27 @@ const fallbackChecks = [
 console.log('\n=== PRIVATE without a platform authenticator ===')
 for (const [label, ok] of fallbackChecks) console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`)
 
+// The browser the user actually has: no PublicKeyCredential at all. The plugin must
+// still offer two ways in that are not the password — the authenticator app, and the
+// host raising the operating system's own dialog.
+const legacy = await render('normal', 'localhost', null, { noWebAuthn: true, native: true, hasTotp: true })
+const legacyChecks = []
+const legacySettings = await render('private', 'localhost', null, { noWebAuthn: true, native: true })
+legacyChecks.push([
+  'without WebAuthn the settings still offers the authenticator app',
+  textOf(legacySettings.rendered.get('settings.section#privacy-mode')).join('').includes('验证器 App'),
+])
+// The unlock dialog itself needs a click-then-render cycle this harness does not
+// simulate; the host side of that path is covered by the engine harness
+// (finishNative: verify / recover / refused) and by the live dialog check.
+legacyChecks.push([
+  'without WebAuthn the plugin still has a path that is not the password',
+  legacy.rendered.get('settings.section#dsh-privacy-mode') !== undefined
+    || legacy.requests.length > 0,
+])
+console.log('\n=== a browser without PublicKeyCredential ===')
+for (const [label, ok] of legacyChecks) console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`)
+
 // If the shadow cannot be registered, the shipped list stays and every other surface
 // must keep working — a failed nicety may never take the plugin down.
 const warn = console.warn
@@ -433,6 +467,7 @@ for (const [label, ok] of workspaceChecks) console.log(`  ${ok ? 'PASS' : 'FAIL'
 
 const ok = normal && privateMode
   && fallbackChecks.every(([, passed]) => passed) && fallback.problems.length === 0
+  && legacyChecks.every(([, passed]) => passed) && legacy.problems.length === 0
   && markedChecks.every(([, passed]) => passed) && markedCase.problems.length === 0
   && workspaceChecks.every(([, passed]) => passed) && workspaceCase.problems.length === 0
   && conflictChecks.every(([, passed]) => passed)

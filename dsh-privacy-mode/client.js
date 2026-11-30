@@ -127,6 +127,28 @@ window.__ModuleLoader__.load({
         credentialUnavailableApi: '这个浏览器没有提供指纹接口（PublicKeyCredential），只能用密码。',
         credentialCancelled: '已取消系统验证。',
         credentialVerifyFailed: '系统验证没有通过，已撤销刚才的开启。',
+        totpSection: '验证器 App（动态验证码）',
+        totpSet: '已开启：进入隐私模式可以输入 App 里的 6 位验证码。',
+        totpUnset: '未开启。不依赖浏览器的指纹接口，用手机上的验证器 App 生成验证码。',
+        totpSetHint: '验证码在 Host 上校验，不联网。种子保存在本机状态文件里，和密码同级。',
+        totpEnable: '用验证器 App 开启',
+        totpRemove: '关闭验证器',
+        totpSecretLabel: '在 App 里选「输入设置密钥」，粘贴这串：',
+        totpUriLabel: '或导入这个链接：',
+        totpCodeLabel: '6 位验证码',
+        totpConfirm: '确认开启',
+        totpSubmit: '用验证码解锁',
+        totpUnlock: '用验证码解锁',
+        totpEnabled: '已开启，并验证过一次。',
+        totpCleared: '已关闭。',
+        totpInvalid: '验证码不对，或已经过期。',
+        totpReplayed: '这个验证码已经用过，等下一个。',
+        totpLocked: '尝试次数太多，请几分钟后再试。',
+        totpNotStarted: '先点「用验证器 App 开启」。',
+        nativeUnlock: '用 {method} 解锁',
+        nativeCancelled: '已取消系统验证。',
+        nativeUnavailable: '这台机器没有可用的系统验证方式。',
+        nativeNotConfigured: '系统里还没有配置人脸 / 指纹 / PIN。',
         credentialFailed: '指纹操作失败：{why}',
         unlockWithCredential: '用 {method} 解锁',
         setupRequired: '先设置密码或登记指纹，再进入隐私模式。',
@@ -241,6 +263,28 @@ window.__ModuleLoader__.load({
         credentialUnavailableApi: 'This browser exposes no fingerprint API (PublicKeyCredential), so only the password is available.',
         credentialCancelled: 'The system check was cancelled.',
         credentialVerifyFailed: 'The system check did not pass, so the verifier was turned off again.',
+        totpSection: 'Authenticator app (6-digit codes)',
+        totpSet: 'On: entering private mode accepts the 6-digit code from your app.',
+        totpUnset: 'Off. Needs no browser fingerprint API — your authenticator app generates the code.',
+        totpSetHint: 'Codes are checked on the host, offline. The seed lives in the local state file, at the same level as the password.',
+        totpEnable: 'Turn on with an authenticator app',
+        totpRemove: 'Turn the authenticator off',
+        totpSecretLabel: 'In the app choose "Enter a setup key" and paste this:',
+        totpUriLabel: 'Or import this link:',
+        totpCodeLabel: '6-digit code',
+        totpConfirm: 'Confirm and turn on',
+        totpSubmit: 'Unlock with a code',
+        totpUnlock: 'Unlock with a code',
+        totpEnabled: 'On, and verified once.',
+        totpCleared: 'Turned off.',
+        totpInvalid: 'That code is wrong or already expired.',
+        totpReplayed: 'That code was already used — wait for the next one.',
+        totpLocked: 'Too many attempts. Try again in a few minutes.',
+        totpNotStarted: 'Start the enrolment first.',
+        nativeUnlock: 'Unlock with {method}',
+        nativeCancelled: 'The system check was cancelled.',
+        nativeUnavailable: 'This machine offers no system verification.',
+        nativeNotConfigured: 'No face, fingerprint or PIN is set up in the system.',
         credentialFailed: 'The fingerprint step failed: {why}',
         unlockWithCredential: 'Unlock with {method}',
         setupRequired: 'Set a password or register a fingerprint before entering private mode.',
@@ -293,6 +337,7 @@ window.__ModuleLoader__.load({
 .dsh-privacy-input:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
 .dsh-privacy-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dsh-privacy-note { font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
+.dsh-privacy-mono { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-secondary); word-break: break-all; margin: 0; user-select: all; }
 .dsh-privacy-error { font-size: 12px; line-height: 1.5; color: var(--dsw-alias-state-error-primary); }
 .dsh-privacy-audit { margin: 0; padding: 10px 12px; max-height: 220px; overflow: auto; font-size: 11px; line-height: 1.6; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); border-radius: var(--dsw-radius-lg); }
 .dsh-privacy-pill { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-tertiary); }
@@ -453,6 +498,31 @@ window.__ModuleLoader__.load({
       if (code === 'verify-failed') return dict.credentialVerifyFailed
       if (code === 'webauthn-unavailable') return webAuthnHint(dict) ?? dict.credentialUnavailableApi
       return format(dict.credentialFailed, { why: code === '' ? 'unknown' : code })
+    }
+
+    /** Map a system-dialog failure to copy. */
+    function nativeFailure(dict, result) {
+      const code = String(result?.error ?? '')
+      if (code === 'native-cancelled' || code === 'native-timeout') return dict.nativeCancelled
+      if (code === 'native-unavailable' || code === 'native-unsupported' || code === 'native-no-electron') return dict.nativeUnavailable
+      if (code === 'native-not-configured' || code === 'native-not-present') return dict.nativeNotConfigured
+      return format(dict.failed, { why: code === '' ? 'unknown' : code })
+    }
+
+    /** Map an authenticator-code failure to copy the user can act on. */
+    function totpFailure(dict, result) {
+      const code = String(result?.error ?? '')
+      if (code === 'totp-invalid') return dict.totpInvalid
+      if (code === 'totp-replayed') return dict.totpReplayed
+      if (code === 'totp-locked' || code === 'totp-throttled') return dict.totpLocked
+      if (code === 'no-totp') return dict.totpUnset
+      if (code === 'totp-not-started') return dict.totpNotStarted
+      return format(dict.failed, { why: code === '' ? 'unknown' : code })
+    }
+
+    /** "JBSW Y3DP EHPK 3PXP": grouped so it can be read out and typed. */
+    function groupSecret(secret) {
+      return String(secret ?? '').replace(/(.{4})/gu, '$1 ').trim()
     }
 
     function credentialErrorCode(error) {
@@ -967,7 +1037,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function RecoverPrompt({ dict, state, onVerify, onCancel, busy, error, canUseCredential, hint }) {
+    function RecoverPrompt({ dict, state, onVerify, onCancel, busy, error, canUseCredential, hint, hasTotp, onCode }) {
       return h('div', { className: 'dsh-privacy dsh-privacy-dialog', 'data-testid': 'privacy-recover' },
         h('div', { className: 'dsh-privacy-dialog-head' },
           h('h2', { className: 'dsh-privacy-dialog-title' }, dict.recoverTitle),
@@ -982,10 +1052,37 @@ window.__ModuleLoader__.load({
             disabled: busy || !canUseCredential,
             onClick: onVerify,
           }, busy ? dict.switching : dict.recoverAction)),
-        state?.hasCredential === true ? null : h('p', { className: 'dsh-privacy-hint' }, dict.credentialUnset))
+        hasTotp === true ? CodeRow({ dict, busy, label: dict.totpSubmit, onSubmit: onCode }) : null,
+        state?.hasCredential === true || hasTotp === true ? null : h('p', { className: 'dsh-privacy-hint' }, dict.credentialUnset))
     }
 
-    function PinPrompt({ dict, target, onSubmit, onCancel, busy, error, onCredential, credentialLabel, onForgot }) {
+    /**
+     * Six digits from an authenticator app. Used where WebAuthn cannot be: the browser
+     * may not expose `PublicKeyCredential` at all, and the password should not be the
+     * only way in.
+     */
+    function CodeRow({ dict, busy, label, onSubmit }) {
+      const [code, setCode] = React.useState('')
+      return h('div', { className: 'dsh-privacy-inline', 'data-testid': 'privacy-totp-row' },
+        h('input', {
+          className: 'dsh-privacy-input',
+          inputMode: 'numeric',
+          autoComplete: 'one-time-code',
+          maxLength: 6,
+          placeholder: dict.totpCodeLabel,
+          value: code,
+          onChange: (event) => setCode(String(event.target.value).replace(/[^0-9]/gu, '').slice(0, 6)),
+        }),
+        h('button', {
+          type: 'button',
+          className: 'dsh-privacy-button',
+          disabled: busy || code.length !== 6,
+          onClick: () => { void onSubmit(code) },
+        }, label),
+      )
+    }
+
+    function PinPrompt({ dict, target, onSubmit, onCancel, busy, error, onCredential, credentialLabel, onForgot, hasTotp, onTotp, totpLabel, onNative, nativeLabel }) {
       const [pin, setPin] = React.useState('')
       React.useEffect(() => setPin(''), [target])
       const submit = (event) => {
@@ -1021,7 +1118,13 @@ window.__ModuleLoader__.load({
           onCredential
             ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: onCredential }, credentialLabel)
             : null,
+          onNative
+            ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: onNative }, nativeLabel ?? dict.nativeUnlock)
+            : null,
         ),
+        hasTotp === true
+          ? CodeRow({ dict, busy, label: totpLabel ?? dict.totpSubmit, onSubmit: onTotp })
+          : null,
         onForgot === undefined
           ? null
           : h('button', {
@@ -1055,6 +1158,7 @@ window.__ModuleLoader__.load({
       const snapshot = useSnapshot(store)
       const [audit, setAudit] = React.useState({ entries: [], path: '' })
       const [pin, setPin] = React.useState({ next: '', confirm: '', current: '' })
+      const [totpDraft, setTotpDraft] = React.useState(null)
       const [message, setMessage] = React.useState('')
       const [busy, setBusy] = React.useState(false)
       const state = snapshot.state
@@ -1140,6 +1244,46 @@ window.__ModuleLoader__.load({
         }
         setPin({ next: '', confirm: '', current: '' })
         setMessage(dict.pinCleared)
+      }
+
+      /** Enrolment step one: ask the host for a seed and show it to be typed in. */
+      const startTotp = async () => {
+        setBusy(true)
+        const outcome = await store.send('/totp/begin', {})
+        setBusy(false)
+        if (!outcome.ok) {
+          setMessage(format(dict.failed, { why: describe(outcome.result) }))
+          return
+        }
+        setTotpDraft({ secret: outcome.result.secret, uri: outcome.result.uri })
+        setMessage('')
+      }
+
+      /** Step two: the app's first code pins the seed down. */
+      const finishTotp = async (code) => {
+        setBusy(true)
+        const outcome = await store.send('/totp/enable', { code })
+        setBusy(false)
+        if (!outcome.ok) {
+          setMessage(totpFailure(dict, outcome.result))
+          return
+        }
+        setTotpDraft(null)
+        await store.load({ force: true })
+        setMessage(dict.totpEnabled)
+      }
+
+      const removeTotp = async () => {
+        setBusy(true)
+        const outcome = await store.send('/totp/remove', { currentPin: pin.current })
+        setBusy(false)
+        if (!outcome.ok) {
+          setMessage(outcome.result?.error === 'current-pin-mismatch' ? dict.pinMismatch
+            : format(dict.failed, { why: describe(outcome.result) }))
+          return
+        }
+        await store.load({ force: true })
+        setMessage(dict.totpCleared)
       }
 
       const addCredential = async () => {
@@ -1249,6 +1393,24 @@ window.__ModuleLoader__.load({
               ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: removeCredential }, dict.credentialRemove)
               : h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy || !webAuthnReady(), onClick: addCredential }, format(dict.credentialAdd, { method: platformName() }))),
           webAuthnReady() ? null : h('p', { className: 'dsh-privacy-hint' }, webAuthnHint(dict))),
+
+        // Authenticator app: works in browsers that never expose PublicKeyCredential.
+        h('div', { className: 'dsh-privacy-section' },
+          h('div', { className: 'dsh-privacy-section-head' }, h('span', { className: 'dsh-privacy-section-title' }, dict.totpSection)),
+          h('p', { className: 'dsh-privacy-hint' }, state.hasTotp ? dict.totpSet : dict.totpUnset),
+          totpDraft === null
+            ? h('div', { className: 'dsh-privacy-inline' },
+              state.hasTotp
+                ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: removeTotp }, dict.totpRemove)
+                : h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: startTotp }, dict.totpEnable))
+            : h('div', null,
+              h('p', { className: 'dsh-privacy-note' }, dict.totpSecretLabel),
+              h('p', { className: 'dsh-privacy-mono', 'data-testid': 'privacy-totp-secret' }, groupSecret(totpDraft.secret)),
+              h('p', { className: 'dsh-privacy-hint' }, dict.totpUriLabel),
+              h('p', { className: 'dsh-privacy-mono' }, totpDraft.uri),
+              CodeRow({ dict, busy, label: dict.totpConfirm, onSubmit: finishTotp }),
+              h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: () => setTotpDraft(null) }, dict.cancel)),
+          state.hasTotp ? h('p', { className: 'dsh-privacy-hint' }, dict.totpSetHint) : null),
 
         ...sections.map((section) => {
           const items = Array.isArray(section.items) ? section.items : []
@@ -1788,6 +1950,35 @@ window.__ModuleLoader__.load({
             error,
             onCredential: canUseCredential ? withCredential : null,
             credentialLabel: format(dict.unlockWithCredential, { method: platformName() }),
+            // No PublicKeyCredential in this browser: the host can still raise the
+            // operating system's own dialog.
+            onNative: canUseCredential || snapshot.state?.native?.available !== true
+              ? null
+              : async () => {
+                setBusy(true)
+                setError('')
+                const outcome = await store.send('/native/verify', { purpose: 'unlock' })
+                setBusy(false)
+                if (!outcome.ok) {
+                  setError(nativeFailure(dict, outcome.result))
+                  return
+                }
+                close()
+              },
+            nativeLabel: format(dict.nativeUnlock, { method: snapshot.state?.native?.label ?? '' }),
+            hasTotp: snapshot.state?.hasTotp === true,
+            totpLabel: dict.totpUnlock,
+            onTotp: async (code) => {
+              setBusy(true)
+              setError('')
+              const outcome = await store.send('/totp/verify', { code, purpose: 'unlock' })
+              setBusy(false)
+              if (!outcome.ok) {
+                setError(totpFailure(dict, outcome.result))
+                return
+              }
+              close()
+            },
             onForgot: () => { setError(''); setUi({ open: true, target: 'recover' }) },
           }))
         }
@@ -1826,8 +2017,21 @@ window.__ModuleLoader__.load({
             onCancel: close,
             busy,
             error,
-            canUseCredential: webAuthnReady(),
+            canUseCredential: webAuthnReady() && snapshot.state?.hasCredential === true,
             hint: webAuthnHint(dict),
+            hasTotp: snapshot.state?.hasTotp === true,
+            onCode: async (code) => {
+              setBusy(true)
+              setError('')
+              const outcome = await store.send('/totp/verify', { code, purpose: 'recover' })
+              setBusy(false)
+              if (!outcome.ok) {
+                setError(totpFailure(dict, outcome.result))
+                return
+              }
+              setRecovery(String(outcome.result?.recovery ?? ''))
+              setUi({ open: true, target: 'reset' })
+            },
           }))
         }
 

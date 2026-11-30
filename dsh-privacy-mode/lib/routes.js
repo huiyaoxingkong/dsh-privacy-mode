@@ -164,6 +164,54 @@ export function registerRoutes(ctx, { engine, log }) {
             })
           return send(res, result.ok ? 200 : 400, result)
         }
+        if (route === `${ROUTE_PREFIX}/native/status`) {
+          return send(res, 200, await engine.probeNative())
+        }
+        if (route === `${ROUTE_PREFIX}/native/verify` && req.method === 'POST') {
+          // The host raises the system dialog; 202 when the verdict unlocks.
+          const body = await readBody(req)
+          const result = await engine.finishNative({
+            purpose: body.purpose,
+            sessionId: body.sessionId,
+            actor: caller.actor,
+            origin: caller.origin,
+          })
+          return send(res, result.ok ? (result.job === undefined ? 200 : 202) : 409, result)
+        }
+        if (route === `${ROUTE_PREFIX}/totp/begin` && req.method === 'POST') {
+          // Enrolling changes settings, which exist only inside PRIVATE.
+          const body = await readBody(req)
+          const result = engine.beginTotp({
+            digits: body.digits,
+            stepSeconds: body.stepSeconds,
+            account: body.account,
+            actor: caller.actor,
+            origin: caller.origin,
+          })
+          return send(res, result.ok ? 200 : 409, result)
+        }
+        if (route === `${ROUTE_PREFIX}/totp/enable` && req.method === 'POST') {
+          const body = await readBody(req)
+          const result = engine.enableTotp({ code: body.code, actor: caller.actor, origin: caller.origin })
+          return send(res, result.ok ? 200 : 409, result)
+        }
+        if (route === `${ROUTE_PREFIX}/totp/verify` && req.method === 'POST') {
+          // 202 when the code unlocks: the switch recomposes the profile.
+          const body = await readBody(req)
+          const result = engine.finishTotp({
+            purpose: body.purpose,
+            code: body.code,
+            sessionId: body.sessionId,
+            actor: caller.actor,
+            origin: caller.origin,
+          })
+          return send(res, result.ok ? (result.job === undefined ? 200 : 202) : 409, result)
+        }
+        if (route === `${ROUTE_PREFIX}/totp/remove` && req.method === 'POST') {
+          const body = await readBody(req)
+          const result = engine.clearTotp({ currentPin: body.currentPin, actor: caller.actor, origin: caller.origin })
+          return send(res, result.ok ? 200 : 400, result)
+        }
         if (route === `${ROUTE_PREFIX}/webauthn/register/begin` && req.method === 'POST') {
           return send(res, 200, engine.beginRegistration())
         }

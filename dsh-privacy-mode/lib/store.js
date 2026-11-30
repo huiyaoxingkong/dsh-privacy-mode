@@ -45,6 +45,10 @@ export function emptyState(defaultMode = 'normal') {
     // A platform-authenticator credential (fingerprint / passkey) that may unlock
     // PRIVATE instead of the PIN. Holds only the public key and the credential id.
     credential: null,
+    // An authenticator-app seed (TOTP). Unlike the credential this is a shared secret:
+    // whoever reads this file can mint codes, which is why it is optional and never
+    // the only way in.
+    totp: null,
     privateBundles: [],
     publicBundles: [],
     privateWorkspaces: [],
@@ -108,6 +112,13 @@ export function normalizeState(raw, defaultMode = 'normal') {
       createdAt: typeof raw.credential.createdAt === 'string' ? raw.credential.createdAt : new Date().toISOString(),
       label: typeof raw.credential.label === 'string' && raw.credential.label !== '' ? raw.credential.label : 'platform',
     } : null,
+    totp: isTotpRecord(raw.totp) ? {
+      secret: raw.totp.secret.toUpperCase(),
+      digits: raw.totp.digits === 8 ? 8 : 6,
+      stepSeconds: raw.totp.stepSeconds === 60 ? 60 : 30,
+      lastStep: Number.isFinite(raw.totp.lastStep) ? raw.totp.lastStep : 0,
+      createdAt: typeof raw.totp.createdAt === 'string' ? raw.totp.createdAt : new Date().toISOString(),
+    } : null,
     privateBundles: asStringList(raw.privateBundles),
     publicBundles: asStringList(raw.publicBundles),
     privateWorkspaces: asStringList(raw.privateWorkspaces),
@@ -136,8 +147,7 @@ function isPinRecord(value) {
 }
 
 /** A stored WebAuthn credential: an id plus the ES256 public key it signs with. */
-function isCredential(value) {
-  if (value === null || typeof value !== 'object') return false
+function isCredential(value) {  if (value === null || typeof value !== 'object') return false
   const key = value.publicKey
   return (
     typeof value.id === 'string' &&
@@ -149,6 +159,16 @@ function isCredential(value) {
     key.x !== '' &&
     typeof key.y === 'string' &&
     key.y !== ''
+  )
+}
+
+/** A stored TOTP seed: base32 text plus the parameters it was enrolled with. */
+function isTotpRecord(value) {
+  if (value === null || typeof value !== 'object') return false
+  return (
+    typeof value.secret === 'string' &&
+    /^[A-Z2-7]+$/u.test(value.secret.toUpperCase()) &&
+    value.secret.length >= 16
   )
 }
 

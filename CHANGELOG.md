@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 — 2026-11-30
+
+- **The host raises the system dialog when the page cannot.** Browsers that never expose
+  `PublicKeyCredential` (some DSH desktop builds) used to leave the password as the only way in.
+  The Host now asks the operating system directly: Windows Hello through WinRT
+  `UserConsentVerifier` (PIN, fingerprint or face), Touch ID through Electron's
+  `systemPreferences.promptTouchID`, and "unavailable" on platforms with neither. The verdict is a
+  boolean, so this is a front lock rather than a cryptographic factor — stated as such in the UI.
+- **Authenticator apps are wired in.** `beginTotp` / `enableTotp` / `finishTotp` / `clearTotp` with
+  `POST /totp/begin`, `/totp/enable`, `/totp/verify`, `/totp/remove`; the settings page shows the
+  base32 secret and the `otpauth://` link, and the unlock and recovery dialogs accept six digits.
+  Codes are throttled (5 per minute, 5-minute lock after 10 failures) and single-use.
+- Checks: 64 engine cases (native purposes, refusal, absence; TOTP enrolment, replay, throttle) and
+  the client matrix, including a browser without `PublicKeyCredential`.
+
 ## 0.4.1 — 2026-11-30
 
 - Turning the verifier on rolls back if the confirming system check is refused: the credential

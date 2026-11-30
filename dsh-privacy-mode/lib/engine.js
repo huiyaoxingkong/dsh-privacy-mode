@@ -17,6 +17,7 @@
  * fakes in the cold-start harness (`scripts/selfcheck-coldstart.mjs`).
  */
 import { hashPin, verifyPin } from './store.js'
+import { generateSecret, otpauthUri, verifyTotp } from './totp.js'
 import { createChallenge, verifyAssertion, verifyRegistration } from './webauthn.js'
 
 /** Our own bundle never becomes part of its own private set: that would unload the switch. */
@@ -66,7 +67,7 @@ function messageOf(error) {
  * @param {object} options.services DSH services, all optional except the manager and registry
  * @param {(message: string) => void} [options.log]
  */
-export function createEngine({ store, config, services, log = () => {} }) {
+export function createEngine({ store, config, services, log = () => {}, native = null }) {
   const presets = config.presets
   const titleCache = new Map()
   let lastError = ''
@@ -472,6 +473,9 @@ export function createEngine({ store, config, services, log = () => {} }) {
       mode: current.mode,
       hasPin: current.pin !== null,
       hasCredential: current.credential !== null,
+      hasTotp: current.totp !== null,
+      /** Whether the host can raise the system dialog without the browser. */
+      native: nativeCache,
       credential: publicCredential(current.credential),
       /** The classification page is only reachable — and only accepted — in PRIVATE. */
       settingsEditable: current.mode === 'private',
@@ -903,6 +907,239 @@ export function createEngine({ store, config, services, log = () => {} }) {
     return { ok: true }
   }
 
+  /* ------------------------------------------------------------------ authenticator app
+   *
+   * The WebAuthn path needs the browser to expose PublicKeyCredential. Some builds do
+   * not, and there the only unlock was the password. A TOTP seed is checked here
+   * instead: the browser only has to send six digits.
+   *
+   * The seed is a shared secret — whoever reads the state file can mint codes — so this
+   * is an additional factor, never the only one, and attempts are throttled.
+   */
+
+  const TOTP_WINDOW_MS = 60_000
+  const TOTP_MAX_PER_WINDOW = 5
+  const TOTP_MAX_FAILURES = 10
+  const TOTP_LOCK_MS = 5 * 60_000
+  /** An enrolment secret lives in memory until a code proves the app imported it. */
+  let pendingTotp = null
+  let totpAttempts = { windowStart: 0, inWindow: 0, failures: 0, lockedUntil: 0 }
+
+  function totpGate(now) {
+    if (totpAttempts.lockedUntil > now) {
+      return { ok: false, error: 'totp-locked', retryInMs: totpAttempts.lockedUntil - now }
+    }
+    if (now - totpAttempts.windowStart > TOTP_WINDOW_MS) {
+      totpAttempts.windowStart = now
+      totpAttempts.inWindow = 0
+    }
+    if (totpAttempts.inWindow >= TOTP_MAX_PER_WINDOW) {
+      return { ok: false, error: 'totp-throttled', retryInMs: TOTP_WINDOW_MS - (now - totpAttempts.windowStart) }
+    }
+    totpAttempts.inWindow += 1
+    return { ok: true }
+  }
+
+  function noteTotpFailure(now) {
+    totpAttempts.failures += 1
+    if (totpAttempts.failures >= TOTP_MAX_FAILURES) totpAttempts.lockedUntil = now + TOTP_LOCK_MS
+  }
+
+  function resetTotpFailures() {
+    totpAttempts = { windowStart: Date.now(), inWindow: 0, failures: 0, lockedUntil: 0 }
+  }
+
+  /** Start an enrolment: returns the seed and the otpauth URI to import. */
+  function beginTotp({ digits = 6, stepSeconds = 30, account = '', actor = 'ui', origin = '' } = {}) {
+    if (state().mode !== 'private') return { ok: false, error: 'settings-locked' }
+    const secret = generateSecret()
+    const shape = { digits: digits === 8 ? 8 : 6, stepSeconds: stepSeconds === 60 ? 60 : 30 }
+    pendingTotp = { secret, ...shape, at: Date.now() }
+    audit(actor, origin, 'totp-begun', { digits: shape.digits, period: shape.stepSeconds })
+    return {
+      ok: true,
+      secret,
+      digits: shape.digits,
+      stepSeconds: shape.stepSeconds,
+      uri: otpauthUri({
+        secret,
+        account: typeof account === 'string' && account !== '' ? account : 'private-mode',
+        issuer: 'DeepSeek Harness',
+        digits: shape.digits,
+        stepSeconds: shape.stepSeconds,
+      }),
+    }
+  }
+
+  /**
+   * Finish an enrolment with one code from the app.
+   *
+   * The code is checked in the same step it is imported with `lastStep`, so the very
+   * first window cannot be replayed afterwards.
+   */
+  function enableTotp({ code, account = '', actor = 'ui', origin = '' } = {}) {
+    const current = state()
+    if (current.mode !== 'private') return { ok: false, error: 'settings-locked' }
+    const pending = pendingTotp
+    if (pending === null) return { ok: false, error: 'totp-not-started' }
+    const now = Date.now()
+    const gate = totpGate(now)
+    if (!gate.ok) {
+      audit(actor, origin, 'totp-enable-throttled', { error: gate.error })
+      return gate
+    }
+    const result = verifyTotp(pending.secret, code, {
+      digits: pending.digits,
+      stepSeconds: pending.stepSeconds,
+      window: 1,
+      lastStep: null,
+    })
+    if (!result.ok) {
+      noteTotpFailure(now)
+      audit(actor, origin, 'totp-enable-rejected', { reason: result.reason })
+      return { ok: false, error: `totp-${result.reason}` }
+    }
+    store.write({
+      ...current,
+      totp: {
+        secret: pending.secret,
+        digits: pending.digits,
+        stepSeconds: pending.stepSeconds,
+        lastStep: result.step,
+        createdAt: new Date().toISOString(),
+      },
+    })
+    pendingTotp = null
+    resetTotpFailures()
+    audit(actor, origin, 'totp-enabled', { digits: pending.digits, period: pending.stepSeconds })
+    return { ok: true, verified: true }
+  }
+
+  /**
+   * Check a code for `verify` (prove it works), `recover` (issue a reset token) or
+   * `unlock` (the default: drop the barrier and switch to PRIVATE).
+   */
+  function finishTotp({ purpose = 'unlock', code, actor = 'ui', origin = '', sessionId } = {}) {
+    const current = state()
+    if (current.totp === null) return { ok: false, error: 'no-totp' }
+    const now = Date.now()
+    const gate = totpGate(now)
+    if (!gate.ok) {
+      audit(actor, origin, 'totp-throttled', { error: gate.error, purpose })
+      return gate
+    }
+    const result = verifyTotp(current.totp.secret, code, {
+      digits: current.totp.digits,
+      stepSeconds: current.totp.stepSeconds,
+      window: 1,
+      lastStep: current.totp.lastStep,
+    })
+    if (!result.ok) {
+      noteTotpFailure(now)
+      const error = result.reason === 'replayed' ? 'totp-replayed' : 'totp-invalid'
+      audit(actor, origin, purpose === 'recover' ? 'totp-recover-rejected' : 'totp-rejected', { reason: result.reason })
+      return { ok: false, error }
+    }
+    store.write({
+      ...current,
+      totp: { ...current.totp, lastStep: result.step },
+    })
+    resetTotpFailures()
+    if (purpose === 'verify') {
+      audit(actor, origin, 'totp-verified', {})
+      return { ok: true, verified: true }
+    }
+    if (purpose === 'recover') {
+      audit(actor, origin, 'totp-recovery', {})
+      return { ok: true, recovery: issueRecovery() }
+    }
+    unlockedAt = Date.now()
+    audit(actor, origin, 'unlock-totp', {})
+    return { ...requestSwitch('private', { actor, origin, sessionId, unlocked: true }), unlocked: true }
+  }
+
+  function clearTotp({ currentPin, actor = 'ui', origin = '' } = {}) {
+    const current = state()
+    if (current.pin !== null && !verifyPin(String(currentPin ?? ''), current.pin)) {
+      return { ok: false, error: 'current-pin-mismatch' }
+    }
+    store.write({ ...current, totp: null })
+    pendingTotp = null
+    audit(actor, origin, 'totp-cleared', {})
+    return { ok: true }
+  }
+
+  /* ---------------------------------------------------------- the OS's own prompt
+   *
+   * When the page cannot reach `PublicKeyCredential`, the host can still raise the
+   * system dialog itself (Windows Hello via WinRT, Touch ID via Electron). That
+   * verdict is a boolean, not a signed assertion, so it is a front lock rather than a
+   * cryptographic factor — but it is a real system control, which the password alone
+   * is not.
+   */
+
+  let nativeCache = {
+    platform: native?.platform ?? 'unknown',
+    label: native?.label ?? 'system verification',
+    available: false,
+    reason: 'unprobed',
+  }
+
+  async function probeNative() {
+    if (native === null || typeof native.status !== 'function') {
+      nativeCache = { ...nativeCache, available: false, reason: 'unsupported' }
+      return nativeCache
+    }
+    try {
+      const result = await native.status()
+      nativeCache = {
+        platform: result?.platform ?? nativeCache.platform,
+        label: result?.label ?? nativeCache.label,
+        available: result?.available === true,
+        reason: String(result?.reason ?? ''),
+      }
+    } catch (error) {
+      log(`native probe failed: ${messageOf(error)}`)
+      nativeCache = { ...nativeCache, available: false, reason: 'probe-failed' }
+    }
+    return nativeCache
+  }
+
+  function nativeStatus() {
+    return nativeCache
+  }
+
+  /** Raise the system dialog and act on the verdict, like the other unlock paths. */
+  async function finishNative({ purpose = 'unlock', sessionId, actor = 'ui', origin = '' } = {}) {
+    if (native === null || typeof native.verify !== 'function') return { ok: false, error: 'native-unavailable' }
+    const message = purpose === 'recover'
+      ? 'DSH 隐私模式：找回密码'
+      : purpose === 'verify' ? 'DSH 隐私模式：验证系统凭据' : 'DSH 隐私模式：进入隐私模式'
+    let verdict
+    try {
+      verdict = await native.verify(message)
+    } catch (error) {
+      log(`native verify threw: ${messageOf(error)}`)
+      verdict = { ok: false, reason: 'prompt-failed' }
+    }
+    if (verdict?.ok !== true) {
+      const reason = String(verdict?.reason ?? 'unknown')
+      audit(actor, origin, 'native-rejected', { reason, purpose })
+      return { ok: false, error: `native-${reason}` }
+    }
+    if (purpose === 'verify') {
+      audit(actor, origin, 'native-verified', {})
+      return { ok: true, verified: true }
+    }
+    if (purpose === 'recover') {
+      audit(actor, origin, 'native-recovery', {})
+      return { ok: true, recovery: issueRecovery() }
+    }
+    unlockedAt = Date.now()
+    audit(actor, origin, 'unlock-native', {})
+    return { ...requestSwitch('private', { actor, origin, sessionId, unlocked: true }), unlocked: true }
+  }
+
   /**
    * Classify many items in one write.
    *
@@ -1137,6 +1374,13 @@ export function createEngine({ store, config, services, log = () => {} }) {
     markMany,
     setPin,
     clearPin,
+    beginTotp,
+    enableTotp,
+    finishTotp,
+    clearTotp,
+    probeNative,
+    nativeStatus,
+    finishNative,
     beginRegistration,
     finishRegistration,
     beginAssertion,
