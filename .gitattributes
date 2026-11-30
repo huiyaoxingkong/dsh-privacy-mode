@@ -1,0 +1,6 @@
+# Keep text files LF everywhere; never let Git touch media bytes.
+* text=auto eol=lf
+
+*.png binary
+*.mp4 binary
+*.svg text

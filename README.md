@@ -1,5 +1,9 @@
 # dsh-privacy-mode
 
+[![checks](https://github.com/huiyaoxingkong/dsh-privacy-mode/actions/workflows/checks.yml/badge.svg)](https://github.com/huiyaoxingkong/dsh-privacy-mode/actions/workflows/checks.yml)
+[![license](https://img.shields.io/github/license/huiyaoxingkong/dsh-privacy-mode)](LICENSE)
+[![release](https://img.shields.io/github/v/release/huiyaoxingkong/dsh-privacy-mode)](https://github.com/huiyaoxingkong/dsh-privacy-mode/releases)
+
 Asymmetric visibility modes for [DeepSeek Harness](https://github.com/deepseek-ai): in **NORMAL**
 the plugins, workspaces and chats you marked private do not exist; in **PRIVATE** the whole
 profile is visible again and reading comes back.
@@ -11,6 +15,10 @@ NORMAL   marked bundle -> not composed at all (no row, no tools, no prompt text)
          marked workspace/session -> archived and out of the sidebar
 PRIVATE  everything composed again; private chats readable, tagged and listed by group
 ```
+
+[![Demo](media/cover.png)](media/promo.mp4)
+
+[▶ Watch the 26-second demo](media/promo.mp4) · [Bilibili copy and storyboard](media/script.md)
 
 ## What it does
 

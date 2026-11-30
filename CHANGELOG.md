@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 — 2026-11-30
+
+Documentation and demo release; no behaviour change against 0.2.0.
+
+- A 26-second promo clip (`media/promo.mp4`) with a reproducible renderer
+  (`media/render-promo.py`), a 16:9 cover, and ready-to-paste Bilibili copy.
+- Root README rewritten for a public audience: what the three planes are, install, market index,
+  privacy boundary, development commands, CI and license badges.
+- CI for the engine self-check and the client render check on Node 22 and 24.
+- Market index regenerated for this version.
+
 ## 0.2.0 — 2026-11-21
 
 First published release.
