@@ -373,8 +373,21 @@ window.__ModuleLoader__.load({
    the profile in the background and the page must stay usable while it does. */
 .dsh-privacy-busy { position: fixed; right: 18px; bottom: 18px; z-index: 55; display: flex; pointer-events: none; animation: dsh-privacy-fade .18s ease both; }
 .dsh-privacy-busy-card { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); border: .5px solid var(--dsw-alias-border-l2); box-shadow: var(--dsw-shadow-overlay, 0 18px 48px rgba(0, 0, 0, .28)); font-size: 12px; color: var(--dsw-alias-label-primary); }
-.dsh-privacy-spinner { width: 14px; height: 14px; border-radius: 3px; border: 2px solid var(--dsw-alias-border-l3); border-top-color: var(--dsw-alias-brand-primary); animation: dsh-privacy-spin .9s linear infinite; }
+/* Loading: a square that turns. Two brand-coloured sides keep the outline readable
+   at 14px, where a single lit side reads as a stray tick. */
+.dsh-privacy-spinner { width: 14px; height: 14px; border-radius: 3.5px; border: 2px solid var(--dsw-alias-border-l3); border-top-color: var(--dsw-alias-brand-primary); border-right-color: var(--dsw-alias-brand-primary); animation: dsh-privacy-spin .78s cubic-bezier(.45, .05, .55, .95) infinite; will-change: transform; }
+.dsh-privacy-spinner[data-size="18"] { width: 18px; height: 18px; border-width: 2.5px; border-radius: 4.5px; }
 @keyframes dsh-privacy-spin { to { transform: rotate(360deg); } }
+/* Settings: the sun leans towards the cursor instead of sitting dead still. */
+.dsh-privacy-sun { transition: transform .35s cubic-bezier(.3, .7, .4, 1); transform-origin: center; }
+.dsh-privacy-button:hover .dsh-privacy-sun,
+.dsh-privacy-chip:hover .dsh-privacy-sun { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) {
+  .dsh-privacy-spinner { animation-duration: 2.4s; }
+  .dsh-privacy-sun { transition: none; }
+  .dsh-privacy-button:hover .dsh-privacy-sun,
+  .dsh-privacy-chip:hover .dsh-privacy-sun { transform: none; }
+}
 @keyframes dsh-privacy-fade { from { opacity: 0; } to { opacity: 1; } }
 .dsh-privacy-chip[data-busy='true'] .dsh-privacy-dot { animation: dsh-privacy-pulse 1s ease-in-out infinite; }
 @keyframes dsh-privacy-pulse { 50% { opacity: .25; } }
@@ -1022,19 +1035,33 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** Settings: a sun, not a gear — the rays are the same length, so it reads as light. */
+    /** Settings: a sun, not a gear — a filled disc, eight even rays, and it turns on hover. */
     function SunIcon({ size }) {
       const px = size ?? 14
       return h(
         'svg',
-        { viewBox: '0 0 24 24', width: px, height: px, fill: 'none', 'aria-hidden': true, style: { display: 'block' } },
-        h('circle', { cx: 12, cy: 12, r: 4.1, fill: 'currentColor' }),
-        h('path', {
-          d: 'M12 2.6v2.1M12 19.3v2.1M2.6 12h2.1M19.3 12h2.1M5.4 5.4l1.5 1.5M17.1 17.1l1.5 1.5M18.6 5.4l-1.5 1.5M6.9 17.1l-1.5 1.5',
-          stroke: 'currentColor',
-          strokeWidth: 1.9,
-          strokeLinecap: 'round',
-        }),
+        {
+          viewBox: '0 0 24 24',
+          width: px,
+          height: px,
+          fill: 'none',
+          'aria-hidden': true,
+          className: 'dsh-privacy-sun',
+          style: { display: 'block' },
+        },
+        h('circle', { cx: 12, cy: 12, r: 4.15, fill: 'currentColor' }),
+        h(
+          'g',
+          { stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' },
+          h('path', { d: 'M12 5.6v3.8' }),
+          h('path', { d: 'M12 14.6v3.8' }),
+          h('path', { d: 'M5.6 12h3.8' }),
+          h('path', { d: 'M14.6 12h3.8' }),
+          h('path', { d: 'M7.47 7.47l2.1 2.1' }),
+          h('path', { d: 'M14.43 14.43l2.1 2.1' }),
+          h('path', { d: 'M16.53 7.47l-2.1 2.1' }),
+          h('path', { d: 'M9.57 14.43l-2.1 2.1' }),
+        ),
       )
     }
 
@@ -1697,7 +1724,7 @@ window.__ModuleLoader__.load({
           'data-busy': stuck ? 'true' : 'false',
           onClick,
         }, h('style', null, CSS), stuck
-          ? h('span', { className: 'dsh-privacy-spinner' })
+          ? h('span', { className: 'dsh-privacy-spinner', 'data-size': '18' })
           : h(ShieldIcon, { size: 16 }))
       }))
 

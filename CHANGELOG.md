@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.2 — 2026-11-30
+
+- Spinner polish: the square carries two brand-coloured sides (one lit side read as a stray
+  tick), a natural easing curve, and an 18px variant for the sidebar toggle.
+- Sun polish: rays moved closer to the disc and lengthened, so it reads as light at 16px; it turns
+  45° when the button is hovered, and both animations stand down under
+  `prefers-reduced-motion`.
+
 ## 0.5.1 — 2026-11-30
 
 - The loading indicator is a spinning **square** instead of a circle, in both places it appears
