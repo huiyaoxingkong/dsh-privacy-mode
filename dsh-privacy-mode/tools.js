@@ -21,7 +21,7 @@ export const name = 'dsh-privacy-mode/tools'
 
 export const inject = ['tools']
 
-const ACTIONS = ['status', 'enter', 'leave', 'root', 'unroot', 'root-private', 'root-public']
+const ACTIONS = ['status', 'enter', 'leave', 'root', 'unroot', 'root-private', 'root-public', 'child-private', 'child-public']
 
 const OUTPUT_SCHEMA = {
   type: 'object',
@@ -37,6 +37,7 @@ const OUTPUT_SCHEMA = {
     hasPin: { type: 'boolean' },
     rootSession: { type: 'string' },
     rootPrivate: { type: 'boolean' },
+    child: { type: 'string' },
   },
   required: ['mode', 'privateBundles', 'privateWorkspaces', 'privateSessions', 'archived', 'hasPin'],
   additionalProperties: false,
@@ -59,11 +60,12 @@ export function registerPrivacyTool(options = {}) {
   return tools.register({
     name: 'privacy_mode',
     description:
-      'Report the profile visibility mode and, in some modes, adjust it. In NORMAL this tool is read-only: it cannot enter private mode — that needs the verification dialog answered by the user. In PRIVATE it can ask the profile to leave to NORMAL (queued; the call returns at once). PRIVATE only: manage the ROOT development conversation with action root (mark this conversation), unroot, root-private or root-public. ROOT is always displayed normally in NORMAL and its classification can only be changed in PRIVATE.',
+      'Report the profile visibility mode and, in some modes, adjust it. In NORMAL the tool cannot switch by itself: action enter asks for the verification dialog for the user, and the mode stays NORMAL until it is answered. Exception: when the calling conversation is the ROOT development conversation (highest privilege, meant only for developing and testing this plugin), enter switches directly without the dialog. In PRIVATE it can ask the profile to leave to NORMAL (queued; the call returns at once). PRIVATE only: manage ROOT with root (mark this conversation), unroot, root-private or root-public; and, from ROOT itself, child-private / child-public with target=<child conversation id> sets the mode of one child (sub-agent) conversation for testing. ROOT is always displayed normally in NORMAL; its classification can only be changed in PRIVATE.',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ACTIONS, description: 'status (default), enter, leave, root, unroot, root-private, root-public' },
+        action: { type: 'string', enum: ACTIONS, description: 'status (default), enter, leave, root, unroot, root-private, root-public, child-private, child-public' },
+        target: { type: 'string', description: 'child (sub-agent) conversation id; only for child-private / child-public called from ROOT' },
       },
       additionalProperties: false,
     },
@@ -75,20 +77,29 @@ export function registerPrivacyTool(options = {}) {
       const action = typeof args?.action === 'string' && ACTIONS.includes(args.action) ? args.action : 'status'
       const current = read()
       const sessionId = typeof exec?.agent?.session?.id === 'string' ? exec.agent.session.id : ''
+      const isRoot = engine !== undefined && typeof engine.isRootSession === 'function' && engine.isRootSession(sessionId)
       let outcome = { ok: true }
       if (action === 'status') {
         outcome = { ok: true, message: 'status' }
       } else if (action === 'enter') {
-        outcome = current.mode === 'private'
-          ? { ok: true, message: 'already-private' }
-          : engine !== undefined && typeof engine.requestUnlock === 'function'
-            ? (() => {
-              const asked = engine.requestUnlock({ sessionId, actor: 'agent', origin: 'tool' })
-              return asked.ok
-                ? { ok: true, message: 'verification-requested: the verification dialog is being opened for the user; the mode stays NORMAL until it is answered' }
-                : { ok: false, message: 'verification-required: the verification dialog could not be requested' }
-            })()
-            : { ok: false, message: 'verification-required: entering private mode requires the verification dialog (PIN, Windows Hello / Touch ID or authenticator code); ask the user to use the shield' }
+        if (current.mode === 'private') outcome = { ok: true, message: 'already-private' }
+        else if (isRoot && typeof engine.requestSwitch === 'function') {
+          // ROOT has the highest privilege and exists only to develop and test this plugin:
+          // it may switch straight into PRIVATE without the verification dialog.
+          try {
+            const requested = engine.requestSwitch('private', { actor: 'agent', origin: 'tool:root', sessionId, unlocked: true })
+            outcome = requested.ok ? { ok: true, message: 'switch-requested' } : { ok: false, message: String(requested.error ?? 'refused') }
+          } catch (error) {
+            outcome = { ok: false, message: error instanceof Error ? error.message : String(error) }
+          }
+        } else if (engine !== undefined && typeof engine.requestUnlock === 'function') {
+          const asked = engine.requestUnlock({ sessionId, actor: 'agent', origin: 'tool' })
+          outcome = asked.ok
+            ? { ok: true, message: 'verification-requested: the verification dialog is being opened for the user; the mode stays NORMAL until it is answered' }
+            : { ok: false, message: 'verification-required: the verification dialog could not be requested' }
+        } else {
+          outcome = { ok: false, message: 'verification-required: entering private mode requires the verification dialog (PIN, Windows Hello / Touch ID or authenticator code); ask the user to use the shield' }
+        }
       } else if (action === 'leave') {
         if (current.mode !== 'private') outcome = { ok: false, message: 'not-in-private' }
         else if (engine === undefined || typeof engine.requestSwitch !== 'function') outcome = { ok: false, message: 'unavailable' }
@@ -115,6 +126,18 @@ export function registerPrivacyTool(options = {}) {
           const result = engine.setRootPrivate(action === 'root-private', { actor: 'agent', origin: 'tool' })
           outcome = result.ok ? { ok: true, message: action === 'root-private' ? 'root-private' : 'root-public' } : { ok: false, message: String(result.error ?? 'refused') }
         }
+      } else if (action === 'child-private' || action === 'child-public') {
+        const target = typeof args?.target === 'string' ? args.target : ''
+        if (current.mode !== 'private') outcome = { ok: false, message: 'private-mode-required' }
+        else if (!isRoot) outcome = { ok: false, message: 'root-only' }
+        else if (target === '') outcome = { ok: false, message: 'no-child' }
+        else if (engine === undefined || typeof engine.setChildMode !== 'function') outcome = { ok: false, message: 'unavailable' }
+        else {
+          const result = engine.setChildMode(sessionId, target, action === 'child-private', { actor: 'agent', origin: 'tool:root' })
+          outcome = result.ok
+            ? { ok: true, message: 'child-mode-set', child: target }
+            : { ok: false, message: String(result.error ?? 'refused') }
+        }
       }
       const after = read()
       return {
@@ -129,6 +152,7 @@ export function registerPrivacyTool(options = {}) {
         hasPin: after.pin !== null,
         rootSession: typeof after.rootSession === 'string' ? after.rootSession : '',
         rootPrivate: typeof after.rootSession === 'string' && after.rootSession !== '' && after.privateSessions.includes(after.rootSession),
+        child: typeof outcome.child === 'string' ? outcome.child : '',
       }
     },
   })

@@ -106,6 +106,10 @@ export function createEngine({ store, config, services, log = () => {}, native =
   const titleCache = new Map()
   /** id -> { parent, origin }: who created a session (subagent child, side fork, plain). */
   const sessionParents = new Map()
+  // The first scan of a process adopts everything that already existed as ordinary (public):
+  // nothing is hidden retroactively just because the upgrade happened in PRIVATE. After that
+  // baseline, items first seen are classified by the mode they appear in.
+  let absorbBaseline = false
   let lastError = ''
   let unlockedAt = 0
   /**
@@ -605,7 +609,9 @@ export function createEngine({ store, config, services, log = () => {}, native =
    */
   function absorbNew({ reason = 'auto', actor = 'system', origin = '' } = {}) {
     const current = state()
-    const privateMode = current.mode === 'private'
+    const privateMode = absorbBaseline && current.mode === 'private'
+    const firstScan = !absorbBaseline
+    absorbBaseline = true
     const next = { ...current }
     const added = { bundles: [], workspaces: [], sessions: [] }
     const known = (priv, pub, id) => priv.includes(id) || pub.includes(id)
@@ -636,7 +642,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
       return { changed: false, ...added, mode: current.mode }
     }
     store.write(next)
-    audit(actor, origin, 'auto-classified', { mode: current.mode, classification: privateMode ? 'private' : 'public', reason, ...added })
+    audit(actor, origin, 'auto-classified', { mode: current.mode, classification: privateMode ? 'private' : 'public', reason: firstScan ? 'baseline-public' : reason, ...added })
     return { changed: true, ...added, mode: current.mode }
   }
 
@@ -721,6 +727,54 @@ export function createEngine({ store, config, services, log = () => {}, native =
     store.write({ ...current, unlockRequest: null })
     audit(actor, origin, 'unlock-request-cleared', {})
     return { ok: true }
+  }
+
+  /** Is this the ROOT development conversation? It is the only caller with direct powers. */
+  function isRootSession(sessionId) {
+    const current = state()
+    return typeof current.rootSession === 'string' && current.rootSession !== '' && sessionId === current.rootSession
+  }
+
+  /** Every child conversation under `id` (children, grandchildren, ...), never `id` itself. */
+  function descendantsOf(id) {
+    const out = new Set()
+    let grew = true
+    while (grew) {
+      grew = false
+      for (const [sessionId, info] of sessionParents) {
+        if (typeof info.parent === 'string' && info.parent !== '' && (info.parent === id || out.has(info.parent)) && !out.has(sessionId)) {
+          out.add(sessionId)
+          grew = true
+        }
+      }
+    }
+    return [...out]
+  }
+
+  /**
+   * ROOT only, PRIVATE only: set the mode of one child (sub-agent) conversation — and its
+   * own descendants — for testing the plugin. ROOT itself is not touched; the whole-group
+   * rule of mark() stays in force for every normal adjustment.
+   */
+  function setChildMode(rootId, childId, isPrivate, { actor = 'agent', origin = 'tool:root' } = {}) {
+    const current = state()
+    if (current.mode !== 'private') return { ok: false, error: 'private-mode-required' }
+    if (typeof current.rootSession !== 'string' || current.rootSession === '' || rootId !== current.rootSession) return { ok: false, error: 'root-only' }
+    if (typeof childId !== 'string' || childId === '' || childId === rootId) return { ok: false, error: 'no-child' }
+    if (!descendantsOf(rootId).includes(childId)) return { ok: false, error: 'not-a-child-of-root' }
+    const targets = [childId, ...descendantsOf(childId)]
+    const next = { ...current }
+    for (const target of targets) {
+      next.privateSessions = without(next.privateSessions, target)
+      next.publicSessions = without(next.publicSessions, target)
+    }
+    for (const target of targets) {
+      if (isPrivate) next.privateSessions = push(next.privateSessions, target)
+      else next.publicSessions = push(next.publicSessions, target)
+    }
+    store.write(next)
+    audit(actor, origin, 'root-child-mode', { root: rootId, child: childId, classification: isPrivate ? 'private' : 'public', sessions: targets })
+    return { ok: true, child: childId, classification: isPrivate ? 'private' : 'public', sessions: targets }
   }
 
   /** Change whether the ROOT conversation counts as private. PRIVATE mode only. */
@@ -1883,6 +1937,8 @@ export function createEngine({ store, config, services, log = () => {}, native =
     noteClientError,
     requestUnlock,
     clearUnlockRequest,
+    isRootSession,
+    setChildMode,
     absorbNew,
     noteSessionCreated,
     setRoot,

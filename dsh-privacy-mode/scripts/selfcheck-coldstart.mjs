@@ -1280,6 +1280,76 @@ async function main() {
   })
   grpBox.cleanup()
 
+  // ---- 26. ROOT: highest privilege, only to develop and test this plugin -------
+  const rWorld = makeWorld()
+  const rBox = workspace()
+  const rStore = new PrivacyStore({ dir: rBox.dir, defaultMode: 'normal' })
+  const rEngine = createEngine({ store: rStore, config: config(), services: rWorld })
+  let rDef = null
+  const rTools = { register(def) { rDef = def; return () => { rDef = null } } }
+  const disposeR = registerPrivacyTool({ tools: rTools, dataDir: rBox.dir, engine: rEngine })
+  rEngine.setPin('4821', { confirm: '4821' })
+  rEngine.noteSessionCreated('r-root')
+  rEngine.noteSessionCreated('r-other')
+  const rootExec = { agent: { session: { id: 'r-root' } } }
+  const otherExec = { agent: { session: { id: 'r-other' } } }
+  const rootInNormal = await rDef.execute({ action: 'root' }, rootExec)
+  check('ROOT cannot be set in NORMAL', () => {
+    assert.equal(rootInNormal.ok, false)
+    assert.equal(rootInNormal.message, 'private-mode-required')
+    assert.equal(rStore.read().rootSession, null)
+  })
+  rEngine.requestSwitch('private', { pin: '4821', actor: 'harness' })
+  await settle(rEngine, 8000)
+  const rootMade = await rDef.execute({ action: 'root' }, rootExec)
+  await rEngine.switchTo('normal')
+  check('ROOT is set from PRIVATE', () => {
+    assert.equal(rootMade.ok, true, JSON.stringify(rootMade))
+    assert.equal(rStore.read().rootSession, 'r-root')
+  })
+  const otherDenied = await rDef.execute({ action: 'enter' }, otherExec)
+  check('a non-ROOT conversation still needs verification', () => {
+    assert.equal(otherDenied.ok, true)
+    assert.match(otherDenied.message, /verification-requested/)
+    assert.equal(rStore.read().mode, 'normal')
+  })
+  rEngine.clearUnlockRequest({ actor: 'harness' })
+  const rootEnter = await rDef.execute({ action: 'enter' }, rootExec)
+  check('ROOT can switch straight into PRIVATE without the verification dialog', () => {
+    assert.equal(rootEnter.ok, true, JSON.stringify(rootEnter))
+    assert.equal(rootEnter.message, 'switch-requested')
+  })
+  await settle(rEngine, 8000)
+  check('ROOT direct enter reaches PRIVATE without a PIN', () => {
+    assert.equal(rStore.read().mode, 'private')
+    assert.equal(rStore.read().pin !== null, true)
+    assert.equal(rStore.read().unlockRequest, null)
+  })
+  rEngine.noteSessionCreated({ id: 'r-child', header: { parentSession: 'r-root', origin: 'subagent' } })
+  rEngine.noteSessionCreated({ id: 'r-grand', header: { parentSession: 'r-child', origin: 'subagent' } })
+  const childPublic = await rDef.execute({ action: 'child-public', target: 'r-child' }, rootExec)
+  check('ROOT can set a child (sub-agent) conversation to public without touching ROOT', () => {
+    assert.equal(childPublic.ok, true, JSON.stringify(childPublic))
+    const st = rStore.read()
+    assert.equal(st.publicSessions.includes('r-child'), true)
+    assert.equal(st.publicSessions.includes('r-grand'), true)
+    assert.equal(st.publicSessions.includes('r-root'), true, 'ROOT keeps its own classification')
+  })
+  const childByOther = await rDef.execute({ action: 'child-private', target: 'r-child' }, otherExec)
+  check('a non-ROOT conversation cannot control a child mode', () => {
+    assert.equal(childByOther.ok, false)
+    assert.equal(childByOther.message, 'root-only')
+  })
+  const childBack = await rDef.execute({ action: 'child-private', target: 'r-child' }, rootExec)
+  check('ROOT can set the child back to private', () => {
+    assert.equal(childBack.ok, true, JSON.stringify(childBack))
+    assert.equal(rStore.read().privateSessions.includes('r-child'), true)
+    assert.equal(rStore.read().privateSessions.includes('r-grand'), true)
+  })
+  disposeR()
+  rootExec.agent.session.id = ''
+  rBox.cleanup()
+
   // ---- report ----------------------------------------------------------------
   for (const result of results) {
     console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.ok ? '' : `\n      ${result.error}`}`)

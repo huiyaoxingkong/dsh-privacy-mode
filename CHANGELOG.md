@@ -36,7 +36,12 @@
   waits on a verification it cannot perform. In PRIVATE, `leave` queues the switch back to
   NORMAL and returns immediately; the engine waits for the calling turn to end before it
   recomposes.
-- Checks: 93 engine cases.
+- **ROOT is the highest privilege, only for developing and testing this plugin.** ROOT may call
+  `enter` in NORMAL to switch straight into PRIVATE without the verification dialog, and — from
+  PRIVATE — `child-private` / `child-public` with `target=<child conversation id>` to set the mode
+  of one child (sub-agent) conversation (its own descendants follow) without moving ROOT. No
+  other conversation gets these powers: they still only raise the verification dialog.
+- Checks: 101 engine cases.
 
 ## 0.9.1 — 2026-12-15
 

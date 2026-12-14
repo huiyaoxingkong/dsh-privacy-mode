@@ -56,6 +56,11 @@ PRIVATE  everything composed again; private chats readable, tagged and listed by
   conversation is displayed and used normally — never hidden, archived or frosted — with exactly
   the plugins composed for that mode (private bundles are uninstalled in NORMAL, loaded in
   PRIVATE). Only ROOT itself is exempt; its child conversations keep their own classification.
+- **ROOT has the highest privilege — development and testing only.** Called from ROOT, `enter`
+  switches straight into PRIVATE without the verification dialog, and `child-private` /
+  `child-public` with `target=<child conversation id>` sets the mode of one child (sub-agent)
+  conversation for testing; ROOT itself is not moved by that. Every other conversation only
+  raises the verification dialog.
 - **The tool follows the mode, switch only after verification.** `privacy_mode` exists in both
   modes. In NORMAL `action: "enter"` opens the verification dialog for the user (PIN, Windows
   Hello / Touch ID or authenticator) and returns at once: the mode stays NORMAL until the dialog
