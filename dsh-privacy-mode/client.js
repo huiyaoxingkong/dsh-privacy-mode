@@ -1662,13 +1662,25 @@ window.__ModuleLoader__.load({
           return
         }
         const keys = []
+        // The ROOT development conversation is never hidden in NORMAL — not by archiving,
+        // not by the frost layer, and not by this row filter. Other private sessions and
+        // workspaces are still suppressed.
+        const rootId = typeof state.rootSession === 'string' ? state.rootSession : ''
         for (const workspace of state.workspaces ?? []) {
           if (workspace.classification !== 'private') continue
-          keys.push(`[data-row-key="workspace:${workspace.id}"]`)
-          for (const sessionId of workspace.sessionIds ?? []) keys.push(`[data-row-key="session:${sessionId}"]`)
+          const workspaceSessions = workspace.sessionIds ?? []
+          const holdsRoot = rootId !== '' && workspaceSessions.includes(rootId)
+          // A private workspace that holds ROOT keeps its heading (otherwise ROOT's row
+          // would go with it), but its other sessions are still hidden.
+          if (!holdsRoot) keys.push(`[data-row-key="workspace:${workspace.id}"]`)
+          for (const sessionId of workspaceSessions) {
+            if (rootId !== '' && sessionId === rootId) continue
+            keys.push(`[data-row-key="session:${sessionId}"]`)
+          }
         }
         for (const session of state.sessions ?? []) {
           if (session.classification !== 'private') continue
+          if (rootId !== '' && session.id === rootId) continue
           keys.push(`[data-row-key="session:${session.id}"]`)
         }
         if (keys.length === 0) {

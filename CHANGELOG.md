@@ -19,6 +19,14 @@
   composer chip still shows `· 已 ROOT` in developer mode. (Two new engine checks: an archived
   ROOT is restored on the next reconcile in NORMAL, and a following reconcile does not archive
   it again.)
+- **Root cause found for "ROOT conversation not reachable in the sidebar".** Besides archiving,
+  NORMAL hides private rows of the shipped sidebar with an injected stylesheet
+  (`#dsh-privacy-mode-row-filter` → `display:none!important` on `data-row-key` rows). That filter
+  also hid the ROOT conversation (it is classified private) and, when ROOT's workspace was
+  private, its workspace heading too. The filter now always exempts the ROOT session, and keeps
+  the heading of a private workspace that holds ROOT (its other sessions are still hidden).
+  Verified live: the ROOT row is back in the shipped sidebar in NORMAL, with real height and
+  clickable, while private non-ROOT rows stay hidden.
 - Checks: 113 engine cases.
 
 ## 0.11.5 — 2026-12-15
