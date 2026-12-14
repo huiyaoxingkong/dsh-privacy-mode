@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.3 — 2026-12-14
+
+- **Private bundles are uninstalled in NORMAL again (default).** 0.8.0/0.8.1/0.8.2 had switched
+  them off and left them installed; the default is once more: NORMAL uninstalls each private
+  bundle into `state.vault` (after switching it off) and PRIVATE reinstalls it from the recorded
+  spec — registry packages pinned to the exact version, `link:`/`file:` sources verbatim.
+  `vaultPrivateBundles: false` keeps the 0.8.1 behaviour: installed, switched off.
+- The privacy-mode plugin (`dsh-privacy-mode`) itself is unchanged: an ordinary installed plugin,
+  never hidden. Boot reconcile runs outside the inherited HMR context (0.7.1), the overlay has an
+  error boundary + `client-error` audit (0.8.0) and a reinstalled private bundle stays private
+  (0.8.1).
+- Checks: 72 engine cases.
+
 ## 0.8.2 — 2026-12-14
 
 - Version-only release; behaviour and code are 0.8.1. The privacy-mode plugin itself

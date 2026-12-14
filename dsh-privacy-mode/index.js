@@ -35,7 +35,9 @@ function normalizeConfig(raw) {
     keepPrivateAcrossRestart: config.keepPrivateAcrossRestart === true,
     hideWorkspaceRows: config.hideWorkspaceRows !== false,
     adoptDefaultPreset: config.adoptDefaultPreset === true,
-    vaultPrivateBundles: config.vaultPrivateBundles === true,
+    // Default: a private bundle is uninstalled in NORMAL (absent from DSH's listings)
+    // and reinstalled from the vault in PRIVATE. `false` keeps it installed, switched off.
+    vaultPrivateBundles: config.vaultPrivateBundles !== false,
     basePreset: typeof config.basePreset === 'string' ? config.basePreset : 'standard',
     dataDir: typeof config.dataDir === 'string' && config.dataDir !== '' ? config.dataDir : defaultDataDir(),
     presets: {

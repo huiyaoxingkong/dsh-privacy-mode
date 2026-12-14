@@ -656,10 +656,10 @@ export function createEngine({ store, config, services, log = () => {}, native =
         let bundles = await bundleSnapshot({ fresh: true })
         timings.push({ step: 'listBundles', ms: Date.now() - listingAt })
 
-        // Bring back anything an earlier version's vault policy uninstalled. Under the
-        // current policy private bundles stay installed and are only switched off, so
-        // this normally runs once, after an upgrade, and in either mode.
-        if ((next.vault.length > 0) && typeof manager.installBundle === 'function') {
+        // PRIVATE: bring back what NORMAL uninstalled. With vaulting switched off
+        // (vaultPrivateBundles: false) a leftover vault is drained in any mode instead:
+        // the bundle is reinstalled and NORMAL then only switches it off.
+        if ((next.mode === 'private' || config.vaultPrivateBundles === false) && next.vault.length > 0 && typeof manager.installBundle === 'function') {
           const restored = []
           for (const item of next.vault) {
             if (cancelRequested) throw new Error('superseded by a newer request')
@@ -726,10 +726,11 @@ export function createEngine({ store, config, services, log = () => {}, native =
           }
         }
 
-        // Uninstalling in NORMAL is opt-in only. The default is to keep a private bundle
-        // installed and switched off: it stays in the Plugins list, greyed, and never
-        // reaches the profile's composition.
-        if (config.vaultPrivateBundles === true && next.mode === 'normal' && typeof manager.removeBundle === 'function') {
+        // NORMAL: a disabled bundle is still installed, and DSH 0.3.0 keeps listing it
+        // in the Plugins page and in @-mentions. To be truly absent, uninstall it into
+        // the vault; PRIVATE reinstalls from the recorded spec. Opt out with
+        // `vaultPrivateBundles: false`, which only switches the bundle off.
+        if (config.vaultPrivateBundles !== false && next.mode === 'normal' && typeof manager.removeBundle === 'function') {
           let removedAny = false
           for (const bundle of bundles) {
             if (!next.privateBundles.includes(bundle.name)) continue
