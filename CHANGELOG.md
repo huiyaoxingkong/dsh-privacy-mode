@@ -17,22 +17,32 @@
   ordinary. The "unclassified" bucket is gone (marking something unclassified is refused; the
   manager no longer shows it). Sessions are classified from the host's `session/created` event;
   unknown workspaces and bundles are adopted on the next scan.
+- **Conversation groups move together.** A group is the parent conversation plus every child /
+  sub-agent conversation under it (lineage from the session header `parentSession`). Marking
+  any member private or public marks the entire group; the manager lists one row per group and
+  shows how many conversations it covers. Children created while PRIVATE are private; children
+  created while NORMAL are public.
 - **ROOT development conversation.** `privacy_mode` with `action: "root"` marks the calling
-  conversation as ROOT (PRIVATE only); `root-private` / `root-public` change whether it counts as
-  private; `unroot` clears it. ROOT is never archived, hidden or frosted in NORMAL (even inside a
-  private workspace), and its classification cannot be changed while NORMAL is on.
-- **The `privacy_mode` tool exists in both modes but follows the mode.** In NORMAL it is
-  read-only: `enter` is refused at once with `verification-required` (entering needs the PIN /
-  platform / authenticator verification dialog) — a conversation cannot force PRIVATE and cannot
-  hang waiting for a verification it cannot answer. In PRIVATE, `leave` queues the switch back to
+  conversation as ROOT; `root-private` / `root-public` change whether it counts as private;
+  `unroot` clears it. ROOT can only be set or changed in PRIVATE. In NORMAL the ROOT
+  conversation is displayed and used normally — never hidden, archived or frosted — with the
+  plugins composed for NORMAL (private bundles are uninstalled then; in PRIVATE every bundle is
+  loaded). Only ROOT itself is exempt: its child conversations keep their own classification, so
+  a sub-agent can be exercised in either mode.
+- **The `privacy_mode` tool exists in both modes but follows the mode.** In NORMAL `enter`
+  does not switch anything: it opens the verification dialog for the user (PIN, Windows Hello /
+  Touch ID, authenticator) and returns at once. The mode stays NORMAL until the dialog is
+  answered; declining it consumes the request. A conversation can never force PRIVATE and never
+  waits on a verification it cannot perform. In PRIVATE, `leave` queues the switch back to
   NORMAL and returns immediately; the engine waits for the calling turn to end before it
   recomposes.
-- Checks: 86 engine cases.
+- Checks: 93 engine cases.
 
 ## 0.9.1 — 2026-12-15
 
 - 版本整理（补丁级，无代码变化）：补建缺失的 GitHub Release（v0.4.0、v0.5.1、v0.5.3、v0.5.4、
   v0.7.0、v0.8.0、v0.8.1），使每个 tag 都有对应的发布说明；本文件补充版本编号规则。
+
 
 ## 0.9.0 — 2026-12-14
 

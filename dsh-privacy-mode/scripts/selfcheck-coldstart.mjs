@@ -1192,13 +1192,20 @@ async function main() {
   const exec = { agent: { session: { id: 's-pub-1' } } }
   const denied = await toolDef.execute({ action: 'enter' }, exec)
   const rootDenied = await toolDef.execute({ action: 'root' }, exec)
-  check('a NORMAL conversation cannot force PRIVATE; verification is required', () => {
-    assert.equal(denied.ok, false)
-    assert.match(denied.message, /verification-required/)
-    assert.equal(hStore.read().mode, 'normal')
+  check('a NORMAL conversation cannot force PRIVATE: it only asks for the verification dialog', () => {
+    assert.equal(denied.ok, true, JSON.stringify(denied))
+    assert.match(denied.message, /verification-requested/)
+    assert.equal(hStore.read().mode, 'normal', 'the mode must not change before verification')
     assert.equal(hEngine.job(), null, 'no switch job may be queued by a conversation')
+    assert.equal(typeof hStore.read().unlockRequest?.id, 'string')
     assert.equal(rootDenied.ok, false)
     assert.equal(rootDenied.message, 'private-mode-required')
+  })
+  const unlockCleared = hEngine.clearUnlockRequest({ id: hStore.read().unlockRequest.id, actor: 'harness' })
+  check('a declined verification request is consumed without switching', () => {
+    assert.equal(unlockCleared.ok, true)
+    assert.equal(hStore.read().unlockRequest, null)
+    assert.equal(hStore.read().mode, 'normal')
   })
   await hEngine.switchTo('private')
   const rooted = await toolDef.execute({ action: 'root' }, exec)
@@ -1221,6 +1228,57 @@ async function main() {
   })
   disposeH()
   hBox.cleanup()
+
+  // ---- 25. conversation groups: parent and every child move together ----------
+  const grpWorld = makeWorld()
+  const grpBox = workspace()
+  const grpStore = new PrivacyStore({ dir: grpBox.dir, defaultMode: 'private' })
+  const grpEngine = createEngine({ store: grpStore, config: config(), services: grpWorld })
+  await grpEngine.switchTo('private')
+  grpEngine.noteSessionCreated('g-parent')
+  grpEngine.noteSessionCreated({ id: 'g-child', header: { parentSession: 'g-parent', origin: 'subagent' } })
+  grpEngine.noteSessionCreated({ id: 'g-grand', header: { parentSession: 'g-child', origin: 'subagent' } })
+  check('children (sub-agents) created in PRIVATE default to private', () => {
+    const st = grpStore.read()
+    assert.equal(['g-parent', 'g-child', 'g-grand'].every((id) => st.privateSessions.includes(id)), true)
+  })
+  const toPublic = grpEngine.mark('session', 'g-parent', 'public', { actor: 'harness' })
+  check('adjusting the parent moves the whole group together', () => {
+    assert.equal(toPublic.ok, true, JSON.stringify(toPublic))
+    const st = grpStore.read()
+    assert.equal(['g-parent', 'g-child', 'g-grand'].every((id) => !st.privateSessions.includes(id) && st.publicSessions.includes(id)), true)
+  })
+  const toPrivate = grpEngine.mark('session', 'g-grand', 'private', { actor: 'harness' })
+  check('adjusting any member adjusts the whole group (no per-child adjustment)', () => {
+    const st = grpStore.read()
+    assert.deepEqual([...toPrivate.group].sort(), ['g-child', 'g-grand', 'g-parent'])
+    assert.equal(['g-parent', 'g-child', 'g-grand'].every((id) => st.privateSessions.includes(id)), true)
+  })
+  const grpSnap = await grpEngine.snapshot({ wait: true })
+  check('the snapshot groups children under their parent for the manager', () => {
+    const parent = grpSnap.sessions.find((s) => s.id === 'g-parent')
+    const child = grpSnap.sessions.find((s) => s.id === 'g-child')
+    assert.equal(parent.groupRoot, 'g-parent')
+    assert.equal(parent.groupSize, 3)
+    assert.equal(child.groupSize, 3)
+    assert.equal(child.parentSession, 'g-parent')
+    assert.equal(child.parentListed, true)
+  })
+  grpEngine.setRoot('g-parent', { actor: 'harness' })
+  await grpEngine.switchTo('normal')
+  check('only ROOT itself is exempt in NORMAL; its children keep their own mode', () => {
+    const hidden = grpEngine.hiddenSessionIds(grpStore.read())
+    assert.equal(hidden.includes('g-parent'), false)
+    assert.equal(hidden.includes('g-child'), true)
+    assert.equal(hidden.includes('g-grand'), true)
+  })
+  const normalChild = grpEngine.noteSessionCreated({ id: 'g-normal-child', header: { parentSession: 'g-parent', origin: 'subagent' } })
+  check('a child created in NORMAL defaults to public', () => {
+    assert.equal(normalChild.classification, 'public')
+    assert.equal(grpStore.read().publicSessions.includes('g-normal-child'), true)
+    assert.equal(grpStore.read().privateSessions.includes('g-normal-child'), false)
+  })
+  grpBox.cleanup()
 
   // ---- report ----------------------------------------------------------------
   for (const result of results) {

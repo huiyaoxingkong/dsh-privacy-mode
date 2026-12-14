@@ -104,6 +104,8 @@ function restoreSpec(bundle) {
 export function createEngine({ store, config, services, log = () => {}, native = null }) {
   const presets = config.presets
   const titleCache = new Map()
+  /** id -> { parent, origin }: who created a session (subagent child, side fork, plain). */
+  const sessionParents = new Map()
   let lastError = ''
   let unlockedAt = 0
   /**
@@ -336,20 +338,51 @@ export function createEngine({ store, config, services, log = () => {}, native =
   }
 
   function hiddenSessionIds(current) {
-    // The ROOT development conversation is never hidden: it stays visible in NORMAL
-    // whatever its classification (and even when its workspace is private).
-    const root = current.rootSession ?? null
-    const ids = unique(current.privateSessions).filter((id) => id !== root)
+    // The ROOT development conversation and every child conversation under it are never
+    // hidden: they stay visible in NORMAL whatever their classification.
+    const rootGroup = new Set(current.rootSession ? [current.rootSession] : [])
+    const ids = unique(current.privateSessions).filter((id) => !rootGroup.has(id))
     const registry = services.workspaceRegistry
     if (registry === undefined) return ids
     for (const workspaceId of current.privateWorkspaces) {
       const workspace = registry.get(workspaceId)
       if (workspace === undefined) continue
       for (const sessionId of workspace.sessionIds ?? []) {
-        if (sessionId !== root) ids.push(sessionId)
+        if (!rootGroup.has(sessionId)) ids.push(sessionId)
       }
     }
     return unique(ids)
+  }
+
+  /** The top-most ancestor of a conversation in its group (follows parentSession). */
+  function groupRootOf(id) {
+    let cursor = id
+    const seen = new Set([id])
+    for (let depth = 0; depth < 32; depth += 1) {
+      const parent = sessionParents.get(cursor)?.parent
+      if (typeof parent !== 'string' || parent === '' || seen.has(parent)) break
+      seen.add(parent)
+      cursor = parent
+    }
+    return cursor
+  }
+
+  /** The whole conversation group: the parent conversation plus every descendant. */
+  function groupMembersOf(id) {
+    if (typeof id !== 'string' || id === '') return []
+    const root = groupRootOf(id)
+    const members = new Set([root, id])
+    let grew = true
+    while (grew) {
+      grew = false
+      for (const [sessionId, info] of sessionParents) {
+        if (typeof info.parent === 'string' && info.parent !== '' && members.has(info.parent) && !members.has(sessionId)) {
+          members.add(sessionId)
+          grew = true
+        }
+      }
+    }
+    return [...members]
   }
 
   function archivedByRegistry() {
@@ -480,6 +513,24 @@ export function createEngine({ store, config, services, log = () => {}, native =
     for (const sessionId of current.privateSessions) {
       if (!byId.has(sessionId)) byId.set(sessionId, { id: sessionId, workspaceId: '', workspaceTitle: '' })
     }
+    // Parent/child lineage comes from the persisted session header (parentSession / origin).
+    // Sub-agent and side conversations name their parent there.
+    if (typeof registry.readSessionHeader === 'function') {
+      const need = [...byId.keys()].filter((id) => !sessionParents.has(id))
+      for (const id of need.slice(0, 60)) {
+        try {
+          const header = await registry.readSessionHeader(id)
+          if (header !== null && typeof header === 'object') {
+            sessionParents.set(id, {
+              parent: typeof header.parentSession === 'string' ? header.parentSession : null,
+              origin: typeof header.origin === 'string' ? header.origin : '',
+            })
+          }
+        } catch {
+          // A session without a readable header is simply its own group.
+        }
+      }
+    }
     const titles = new Map()
     const query = services.sessionQuery
     if (withTitles && query !== undefined && typeof query.readTitleSnapshots === 'function') {
@@ -517,11 +568,27 @@ export function createEngine({ store, config, services, log = () => {}, native =
       if (cached !== undefined && cached.title !== '') titles.set(id, cached.title)
     }
     const archived = new Set(archivedByRegistry())
-    return [...byId.values()].map((entry) => ({
-      ...entry,
-      title: titles.get(entry.id) ?? entry.id,
-      archived: archived.has(entry.id),
-    }))
+    const rootGroup = new Set(current.rootSession ? [current.rootSession] : [])
+    const groupSizes = new Map()
+    for (const id of byId.keys()) {
+      const root = groupRootOf(id)
+      groupSizes.set(root, (groupSizes.get(root) ?? 0) + 1)
+    }
+    return [...byId.values()].map((entry) => {
+      const parent = sessionParents.get(entry.id)?.parent ?? null
+      const root = groupRootOf(entry.id)
+      return {
+        ...entry,
+        title: titles.get(entry.id) ?? entry.id,
+        archived: archived.has(entry.id),
+        parentSession: typeof parent === 'string' ? parent : '',
+        origin: sessionParents.get(entry.id)?.origin ?? '',
+        groupRoot: root,
+        groupSize: groupSizes.get(root) ?? 1,
+        parentListed: typeof parent === 'string' && byId.has(parent),
+        inRootGroup: rootGroup.has(entry.id),
+      }
+    })
   }
 
   function classify(privateList, publicList, id) {
@@ -578,8 +645,16 @@ export function createEngine({ store, config, services, log = () => {}, native =
    * before anything can append). It is private when the profile is in PRIVATE right now,
    * public otherwise — this covers manual chats, agent-started chats and child sessions.
    */
-  function noteSessionCreated(sessionId, { actor = 'system', origin = 'session/created' } = {}) {
+  function noteSessionCreated(sessionOrId, { actor = 'system', origin = 'session/created' } = {}) {
+    const session = sessionOrId !== null && typeof sessionOrId === 'object' ? sessionOrId : null
+    const sessionId = session !== null ? session.id : sessionOrId
     if (typeof sessionId !== 'string' || sessionId === '') return { ok: false, error: 'no-session' }
+    if (session !== null) {
+      const header = session.header !== null && typeof session.header === 'object' ? session.header : session
+      const parent = typeof header.parentSession === 'string' ? header.parentSession : null
+      const kind = typeof header.origin === 'string' ? header.origin : ''
+      if (parent !== null || kind !== '') sessionParents.set(sessionId, { parent, origin: kind })
+    }
     const current = state()
     if (current.privateSessions.includes(sessionId) || current.publicSessions.includes(sessionId)) {
       return { ok: true, unchanged: true }
@@ -624,6 +699,30 @@ export function createEngine({ store, config, services, log = () => {}, native =
     return { ok: true, root: sessionId, classification: current.privateSessions.includes(sessionId) ? 'private' : 'public' }
   }
 
+  /**
+   * A conversation asked to enter PRIVATE. Nothing switches here: the request only makes
+   * the browser open the verification dialog (PIN / Windows Hello / authenticator). The
+   * mode changes when — and only when — that dialog is answered. Returns at once.
+   */
+  function requestUnlock({ sessionId = '', actor = 'agent', origin = 'tool' } = {}) {
+    const current = state()
+    if (current.mode === 'private') return { ok: true, already: true }
+    const id = createChallenge().value
+    store.write({ ...current, unlockRequest: { id, at: Date.now(), sessionId: typeof sessionId === 'string' ? sessionId : '' } })
+    audit(actor, origin, 'unlock-requested', { sessionId: typeof sessionId === 'string' ? sessionId : '' })
+    return { ok: true, requested: true, id }
+  }
+
+  /** Consume a pending unlock request (dialog closed, or the mode changed). */
+  function clearUnlockRequest({ id, actor = 'ui', origin = '' } = {}) {
+    const current = state()
+    if (current.unlockRequest === null || current.unlockRequest === undefined) return { ok: true }
+    if (typeof id === 'string' && id !== '' && current.unlockRequest.id !== id) return { ok: true, stale: true }
+    store.write({ ...current, unlockRequest: null })
+    audit(actor, origin, 'unlock-request-cleared', {})
+    return { ok: true }
+  }
+
   /** Change whether the ROOT conversation counts as private. PRIVATE mode only. */
   function setRootPrivate(isPrivate, { actor = 'ui', origin = '' } = {}) {
     const current = state()
@@ -666,6 +765,10 @@ export function createEngine({ store, config, services, log = () => {}, native =
       /** The ROOT development conversation: never hidden in NORMAL. */
       rootSession: current.rootSession ?? null,
       rootPrivate: current.rootSession != null && current.privateSessions.includes(current.rootSession),
+      /** ROOT together with every child conversation under it: always visible in NORMAL. */
+      rootGroup: current.rootSession != null ? [current.rootSession] : [],
+      /** A conversation asked for the verification dialog; the browser opens it once per id. */
+      unlockRequest: current.unlockRequest !== null && current.unlockRequest !== undefined ? current.unlockRequest.id : '',
       /** Whether the host can raise the system dialog without the browser. */
       native: nativeCache,
       credential: publicCredential(current.credential),
@@ -1171,12 +1274,6 @@ export function createEngine({ store, config, services, log = () => {}, native =
     if (typeof id !== 'string' || id === '') return { ok: false, error: 'missing id' }
     if (kind === 'bundle' && id === SELF_BUNDLE) return { ok: false, error: 'this bundle cannot be marked private' }
     const current = state()
-    // The ROOT conversation's classification is fixed while NORMAL is on: it is changed
-    // from PRIVATE only.
-    if (kind === 'session' && current.rootSession === id && current.mode !== 'private') {
-      return { ok: false, error: 'private-mode-required' }
-    }
-    const next = { ...current }
     const pairs = {
       bundle: ['privateBundles', 'publicBundles'],
       workspace: ['privateWorkspaces', 'publicWorkspaces'],
@@ -1184,14 +1281,26 @@ export function createEngine({ store, config, services, log = () => {}, native =
     }
     const pair = pairs[kind]
     if (pair === undefined) return { ok: false, error: `unknown kind "${kind}"` }
+    // A conversation is adjusted as a whole group only: changing the parent (or any
+    // member) moves every child conversation with it.
+    const group = kind === 'session' ? groupMembersOf(id) : [id]
+    if (kind === 'session' && current.rootSession && group.includes(current.rootSession) && current.mode !== 'private') {
+      return { ok: false, error: 'private-mode-required' }
+    }
     const [privateKey, publicKey] = pair
-    next[privateKey] = without(current[privateKey], id)
-    next[publicKey] = without(current[publicKey], id)
-    if (classification === 'private') next[privateKey] = push(next[privateKey], id)
-    if (classification === 'public') next[publicKey] = push(next[publicKey], id)
-    store.write(next)
-    audit(actor, origin, 'mark', { kind, id, classification })
-    return { ok: true }
+    let priv = current[privateKey]
+    let pub = current[publicKey]
+    for (const target of group) {
+      priv = without(priv, target)
+      pub = without(pub, target)
+    }
+    for (const target of group) {
+      if (classification === 'private') priv = push(priv, target)
+      else pub = push(pub, target)
+    }
+    store.write({ ...current, [privateKey]: priv, [publicKey]: pub })
+    audit(actor, origin, 'mark', { kind, id, classification, ...(group.length > 1 ? { group } : {}) })
+    return { ok: true, ...(group.length > 1 ? { group } : {}) }
   }
 
   /**
@@ -1516,14 +1625,18 @@ export function createEngine({ store, config, services, log = () => {}, native =
       if (item.classification !== 'private' && item.classification !== 'public') continue
       const classification = item.classification
       const [privateKey, publicKey] = pair
-      next[privateKey] = without(next[privateKey], id)
-      next[publicKey] = without(next[publicKey], id)
-      if (classification === 'private') {
-        next[privateKey] = push(next[privateKey], id)
-        counts.private += 1
-      } else {
-        next[publicKey] = push(next[publicKey], id)
-        counts.public += 1
+      const targets = item.kind === 'session' ? groupMembersOf(id) : [id]
+      if (item.kind === 'session' && next.rootSession && targets.includes(next.rootSession) && next.mode !== 'private') continue
+      for (const target of targets) {
+        next[privateKey] = without(next[privateKey], target)
+        next[publicKey] = without(next[publicKey], target)
+        if (classification === 'private') {
+          next[privateKey] = push(next[privateKey], target)
+          counts.private += 1
+        } else {
+          next[publicKey] = push(next[publicKey], target)
+          counts.public += 1
+        }
       }
       applied += 1
     }
@@ -1768,6 +1881,8 @@ export function createEngine({ store, config, services, log = () => {}, native =
     diagnostics,
     invalidateBundles,
     noteClientError,
+    requestUnlock,
+    clearUnlockRequest,
     absorbNew,
     noteSessionCreated,
     setRoot,

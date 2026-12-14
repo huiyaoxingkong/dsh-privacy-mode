@@ -125,7 +125,7 @@ export function apply(ctx, rawConfig) {
     const dispose = ctx.on('session/created', (session) => {
       try {
         const id = typeof session?.id === 'string' ? session.id : ''
-        if (id !== '') engine.noteSessionCreated(id)
+        if (id !== '') engine.noteSessionCreated(session)
       } catch (error) {
         log(`session classification failed: ${String(error)}`)
       }

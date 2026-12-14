@@ -45,15 +45,23 @@ PRIVATE  everything composed again; private chats readable, tagged and listed by
   a child / sub-agent conversation), a workspace or an installed plugin created in PRIVATE is
   private; created in NORMAL it is ordinary. The "unclassified" bucket is gone: whatever is not
   private is public.
+- **Conversations are adjusted as a whole group.** A group is the parent conversation plus
+  every child / sub-agent conversation under it. Changing the classification of any member
+  (manager row, composer chip or bulk) moves the whole group together; the manager lists one
+  row per group. Children created while PRIVATE are private, children created while NORMAL are
+  ordinary.
 - **ROOT development conversation.** From PRIVATE, the `privacy_mode` tool with `action: "root"`
   marks the calling conversation as ROOT; `root-private` / `root-public` set whether it counts as
-  private, `unroot` clears it. ROOT is never hidden, archived or frosted in NORMAL, and its
-  classification can only be changed from PRIVATE.
-- **The tool follows the mode.** `privacy_mode` exists in both modes but is read-only in NORMAL:
-  `action: "enter"` is refused with `verification-required` — entering PRIVATE always needs the
-  verification dialog, so a conversation cannot force it (and never blocks waiting for it). In
-  PRIVATE, `action: "leave"` asks the profile to return to NORMAL; the call returns at once and
-  the switch waits for the calling turn to end.
+  private, `unroot` clears it. ROOT can only be made or changed in PRIVATE. In NORMAL the ROOT
+  conversation is displayed and used normally — never hidden, archived or frosted — with exactly
+  the plugins composed for that mode (private bundles are uninstalled in NORMAL, loaded in
+  PRIVATE). Only ROOT itself is exempt; its child conversations keep their own classification.
+- **The tool follows the mode, switch only after verification.** `privacy_mode` exists in both
+  modes. In NORMAL `action: "enter"` opens the verification dialog for the user (PIN, Windows
+  Hello / Touch ID or authenticator) and returns at once: the mode stays NORMAL until the dialog
+  is answered, so a conversation can never force PRIVATE and never blocks on it. In PRIVATE,
+  `action: "leave"` asks the profile to return to NORMAL; the call returns at once and the switch
+  waits for the calling turn to end.
 
 ## Install
 

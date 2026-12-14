@@ -259,6 +259,10 @@ export function registerRoutes(ctx, { engine, log }) {
           const body = await readBody(req)
           return send(res, 200, engine.noteClientError({ message: body.message, actor: caller.actor, origin: caller.origin }))
         }
+        if (route === `${ROUTE_PREFIX}/unlock-request/clear` && req.method === 'POST') {
+          const body = await readBody(req)
+          return send(res, 200, engine.clearUnlockRequest({ id: body?.id, actor: caller.actor, origin: caller.origin }))
+        }
         return send(res, 404, { error: 'not found' })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)

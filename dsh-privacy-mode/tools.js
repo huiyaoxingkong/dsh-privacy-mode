@@ -81,7 +81,14 @@ export function registerPrivacyTool(options = {}) {
       } else if (action === 'enter') {
         outcome = current.mode === 'private'
           ? { ok: true, message: 'already-private' }
-          : { ok: false, message: 'verification-required: entering private mode requires the verification dialog (PIN, Windows Hello / Touch ID or authenticator code); ask the user to use the shield' }
+          : engine !== undefined && typeof engine.requestUnlock === 'function'
+            ? (() => {
+              const asked = engine.requestUnlock({ sessionId, actor: 'agent', origin: 'tool' })
+              return asked.ok
+                ? { ok: true, message: 'verification-requested: the verification dialog is being opened for the user; the mode stays NORMAL until it is answered' }
+                : { ok: false, message: 'verification-required: the verification dialog could not be requested' }
+            })()
+            : { ok: false, message: 'verification-required: entering private mode requires the verification dialog (PIN, Windows Hello / Touch ID or authenticator code); ask the user to use the shield' }
       } else if (action === 'leave') {
         if (current.mode !== 'private') outcome = { ok: false, message: 'not-in-private' }
         else if (engine === undefined || typeof engine.requestSwitch !== 'function') outcome = { ok: false, message: 'unavailable' }

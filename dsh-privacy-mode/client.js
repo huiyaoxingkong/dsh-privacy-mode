@@ -1385,7 +1385,7 @@ window.__ModuleLoader__.load({
       const sections = [
         { kind: 'bundle', title: dict.bundles, hint: dict.bundlesHint, labels: { private: dict.clsBundlePrivate, public: dict.clsBundlePublic }, items: state.bundles, name: (item) => item.title, sub: (item) => `${item.name} · ${item.version} · ${item.enabled ? dict.enabled : dict.disabled}` },
         { kind: 'workspace', title: dict.workspaces, hint: dict.workspacesHint, labels: { private: dict.clsWorkspacePrivate, public: dict.clsWorkspacePublic }, items: state.workspaces, name: (item) => item.title, sub: (item) => `${item.path} · ${format(dict.sessionsCount, { n: item.sessionCount })}` },
-        { kind: 'session', title: dict.sessions, hint: dict.sessionsHint, labels: { private: dict.clsSessionPrivate, public: dict.clsSessionPublic }, items: state.sessions, name: (item) => item.title, sub: (item) => `${item.id}${item.archived ? ` · ${dict.archived}` : ''}` },
+        { kind: 'session', title: dict.sessions, hint: dict.sessionsHint, labels: { private: dict.clsSessionPrivate, public: dict.clsSessionPublic }, items: state.sessions.filter((item) => item.parentListed !== true), name: (item) => item.title, sub: (item) => `${item.id}${item.groupSize > 1 ? ` · ${item.groupSize} 个对话（整组调整）` : ''}${item.archived ? ` · ${dict.archived}` : ''}` },
       ]
 
       const body = h('div', { className: 'dsh-privacy-dialog-body' },
@@ -1892,6 +1892,21 @@ window.__ModuleLoader__.load({
         const [error, setError] = React.useState('')
         const [recovery, setRecovery] = React.useState('')
 
+        // A conversation asked to enter PRIVATE (privacy_mode tool, action "enter").
+        // Nothing has switched: this only opens the verification dialog, once per request.
+        // The mode changes when the dialog is answered (PIN / Windows Hello / TOTP).
+        const unlockSeen = React.useRef('')
+        React.useEffect(() => {
+          const request = snapshot.state?.unlockRequest
+          if (snapshot.state?.mode === 'private') return
+          if (typeof request !== 'string' || request === '' || unlockSeen.current === request) return
+          unlockSeen.current = request
+          if (!ui.open) {
+            const needsCredential = snapshot.state?.hasPin === true || snapshot.state?.hasCredential === true
+            setUi({ open: true, target: needsCredential ? 'pin' : 'setup' })
+          }
+        }, [snapshot.state?.unlockRequest, snapshot.state?.mode])
+
         // The switch runs in the background and usually takes a second or two; this
         // card is the click's immediate answer, and it fades in on its own.
         const busyNow = snapshot.state?.job?.status === 'running'
@@ -1954,6 +1969,11 @@ window.__ModuleLoader__.load({
           setError('')
           setRecovery('')
           setUi({ open: false, target: '' })
+          // The verification dialog was declined: consume the conversation's request so a
+          // reload does not pop it up again. The mode was never touched.
+          if (typeof snapshot.state?.unlockRequest === 'string' && snapshot.state.unlockRequest !== '') {
+            void store.send('/unlock-request/clear', {})
+          }
         }
 
         const scrim = (content) => h('div', {
