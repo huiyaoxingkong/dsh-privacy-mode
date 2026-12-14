@@ -52,6 +52,8 @@ export function emptyState(defaultMode = 'normal') {
     // Private bundles that NORMAL uninstalled, with the spec PRIVATE reinstalls them
     // from. A disabled bundle is still listed by DSH; only an uninstalled one is gone.
     vault: [],
+    // The ROOT development conversation: never hidden in NORMAL; its classification changes in PRIVATE only.
+    rootSession: null,
     privateBundles: [],
     publicBundles: [],
     privateWorkspaces: [],
@@ -143,6 +145,7 @@ export function normalizeState(raw, defaultMode = 'normal') {
       createdAt: typeof raw.totp.createdAt === 'string' ? raw.totp.createdAt : new Date().toISOString(),
     } : null,
     vault: asVault(raw.vault),
+    rootSession: typeof raw.rootSession === 'string' && raw.rootSession !== '' ? raw.rootSession : null,
     privateBundles: asStringList(raw.privateBundles),
     publicBundles: asStringList(raw.publicBundles),
     privateWorkspaces: asStringList(raw.privateWorkspaces),

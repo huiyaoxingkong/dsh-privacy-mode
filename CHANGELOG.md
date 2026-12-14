@@ -9,6 +9,26 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 0.10.0 — 2026-12-15
+
+- **Two classes only; everything is decided when it is created.** A conversation — opened by
+  hand, started by the agent, or a child / sub-agent conversation — a workspace and an installed
+  plugin belongs to the mode it was created in: PRIVATE creation is private, NORMAL creation is
+  ordinary. The "unclassified" bucket is gone (marking something unclassified is refused; the
+  manager no longer shows it). Sessions are classified from the host's `session/created` event;
+  unknown workspaces and bundles are adopted on the next scan.
+- **ROOT development conversation.** `privacy_mode` with `action: "root"` marks the calling
+  conversation as ROOT (PRIVATE only); `root-private` / `root-public` change whether it counts as
+  private; `unroot` clears it. ROOT is never archived, hidden or frosted in NORMAL (even inside a
+  private workspace), and its classification cannot be changed while NORMAL is on.
+- **The `privacy_mode` tool exists in both modes but follows the mode.** In NORMAL it is
+  read-only: `enter` is refused at once with `verification-required` (entering needs the PIN /
+  platform / authenticator verification dialog) — a conversation cannot force PRIVATE and cannot
+  hang waiting for a verification it cannot answer. In PRIVATE, `leave` queues the switch back to
+  NORMAL and returns immediately; the engine waits for the calling turn to end before it
+  recomposes.
+- Checks: 86 engine cases.
+
 ## 0.9.1 — 2026-12-15
 
 - 版本整理（补丁级，无代码变化）：补建缺失的 GitHub Release（v0.4.0、v0.5.1、v0.5.3、v0.5.4、

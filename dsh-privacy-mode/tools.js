@@ -1,14 +1,19 @@
 /**
- * The `privacy_mode` tool: read-only, and mounted by the mode rather than by a preset.
+ * The `privacy_mode` tool: present in both modes, but what it may do depends on the
+ * live mode.
  *
- * It used to live only inside the PRIVATE preset row, which meant an *already open*
- * conversation never got it — a session keeps the preset it was composed with. The
- * Host now registers it when the mode becomes PRIVATE and disposes it when the mode
- * returns to NORMAL, so the current conversation gains the tool on entry and loses it
- * on exit. A NORMAL catalog cannot contain it because nothing registers it there.
- *
- * The tool reports what the mode hides. Authority stays with the user, so it cannot
- * switch modes, mark items, or touch the PIN.
+ *  - NORMAL: read-only. `enter` is refused with `verification-required`; a conversation
+ *    can never switch the profile into PRIVATE by itself — that takes the shield dialog
+ *    (PIN, Windows Hello / Touch ID or an authenticator code) answered by the person.
+ *    Refusing immediately (no waiting, no promise that could hang) is what keeps a
+ *    NORMAL conversation from deadlocking on a verification it cannot perform.
+ *  - PRIVATE: `leave` asks to switch the profile back to NORMAL. The request is queued
+ *    and returns at once; the engine waits for the calling turn to end before it
+ *    recomposes the profile, so the call cannot deadlock its own turn.
+ *  - PRIVATE only: the ROOT development conversation. `root` marks the calling
+ *    conversation as ROOT (never hidden in NORMAL), `unroot` clears it, and
+ *    `root-private` / `root-public` set whether ROOT counts as private. In NORMAL those
+ *    actions are refused: ROOT is displayed normally and can only be changed in PRIVATE.
  */
 import { defaultDataDir, PrivacyStore } from './lib/store.js'
 
@@ -16,15 +21,22 @@ export const name = 'dsh-privacy-mode/tools'
 
 export const inject = ['tools']
 
+const ACTIONS = ['status', 'enter', 'leave', 'root', 'unroot', 'root-private', 'root-public']
+
 const OUTPUT_SCHEMA = {
   type: 'object',
   properties: {
+    ok: { type: 'boolean' },
+    action: { type: 'string' },
+    message: { type: 'string' },
     mode: { type: 'string' },
     privateBundles: { type: 'array', items: { type: 'string' } },
     privateWorkspaces: { type: 'integer' },
     privateSessions: { type: 'integer' },
     archived: { type: 'integer' },
     hasPin: { type: 'boolean' },
+    rootSession: { type: 'string' },
+    rootPrivate: { type: 'boolean' },
   },
   required: ['mode', 'privateBundles', 'privateWorkspaces', 'privateSessions', 'archived', 'hasPin'],
   additionalProperties: false,
@@ -32,37 +44,84 @@ const OUTPUT_SCHEMA = {
 
 /**
  * Register the tool through a tools service the caller already holds.
- * Passing the service in (instead of reading `ctx.tools` here) keeps a caller without
- * `tools` in its `inject` list from tripping Cordis' "cannot get property without
- * inject" guard.
- * @param {{ tools: object, dataDir?: string }} options tools service and state directory
+ * @param {{ tools: object, dataDir?: string, engine?: object }} options
  * @returns {() => void} disposer
  */
 export function registerPrivacyTool(options = {}) {
-  const { tools } = options
+  const { tools, engine } = options
   if (tools === undefined || typeof tools.register !== 'function') {
     throw new Error('the DSH tools service is unavailable')
   }
   const dir = typeof options.dataDir === 'string' && options.dataDir !== '' ? options.dataDir : defaultDataDir()
   const store = new PrivacyStore({ dir })
+  const read = () => (engine !== undefined && typeof engine.state === 'function' ? engine.state() : store.read())
+
   return tools.register({
     name: 'privacy_mode',
     description:
-      'Report the current visibility mode and what it hides. Read-only: this tool cannot switch modes or change markings. It exists only while the profile is in private mode.',
-    parameters: { type: 'object', properties: {}, additionalProperties: false },
+      'Report the profile visibility mode and, in some modes, adjust it. In NORMAL this tool is read-only: it cannot enter private mode — that needs the verification dialog answered by the user. In PRIVATE it can ask the profile to leave to NORMAL (queued; the call returns at once). PRIVATE only: manage the ROOT development conversation with action root (mark this conversation), unroot, root-private or root-public. ROOT is always displayed normally in NORMAL and its classification can only be changed in PRIVATE.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ACTIONS, description: 'status (default), enter, leave, root, unroot, root-private, root-public' },
+      },
+      additionalProperties: false,
+    },
     output: {
       schema: OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }],
     },
-    async execute() {
-      const state = store.read()
+    async execute(args, exec) {
+      const action = typeof args?.action === 'string' && ACTIONS.includes(args.action) ? args.action : 'status'
+      const current = read()
+      const sessionId = typeof exec?.agent?.session?.id === 'string' ? exec.agent.session.id : ''
+      let outcome = { ok: true }
+      if (action === 'status') {
+        outcome = { ok: true, message: 'status' }
+      } else if (action === 'enter') {
+        outcome = current.mode === 'private'
+          ? { ok: true, message: 'already-private' }
+          : { ok: false, message: 'verification-required: entering private mode requires the verification dialog (PIN, Windows Hello / Touch ID or authenticator code); ask the user to use the shield' }
+      } else if (action === 'leave') {
+        if (current.mode !== 'private') outcome = { ok: false, message: 'not-in-private' }
+        else if (engine === undefined || typeof engine.requestSwitch !== 'function') outcome = { ok: false, message: 'unavailable' }
+        else {
+          try {
+            const requested = engine.requestSwitch('normal', { actor: 'agent', origin: 'tool', sessionId })
+            outcome = requested.ok ? { ok: true, message: 'switch-requested' } : { ok: false, message: String(requested.error ?? 'refused') }
+          } catch (error) {
+            outcome = { ok: false, message: error instanceof Error ? error.message : String(error) }
+          }
+        }
+      } else if (action === 'root' || action === 'unroot') {
+        if (current.mode !== 'private') outcome = { ok: false, message: 'private-mode-required' }
+        else if (engine === undefined || typeof engine.setRoot !== 'function') outcome = { ok: false, message: 'unavailable' }
+        else if (action === 'root' && sessionId === '') outcome = { ok: false, message: 'no-session' }
+        else {
+          const result = engine.setRoot(action === 'root' ? sessionId : null, { actor: 'agent', origin: 'tool' })
+          outcome = result.ok ? { ok: true, message: action === 'root' ? 'root-set' : 'root-cleared' } : { ok: false, message: String(result.error ?? 'refused') }
+        }
+      } else if (action === 'root-private' || action === 'root-public') {
+        if (current.mode !== 'private') outcome = { ok: false, message: 'private-mode-required' }
+        else if (engine === undefined || typeof engine.setRootPrivate !== 'function') outcome = { ok: false, message: 'unavailable' }
+        else {
+          const result = engine.setRootPrivate(action === 'root-private', { actor: 'agent', origin: 'tool' })
+          outcome = result.ok ? { ok: true, message: action === 'root-private' ? 'root-private' : 'root-public' } : { ok: false, message: String(result.error ?? 'refused') }
+        }
+      }
+      const after = read()
       return {
-        mode: state.mode,
-        privateBundles: [...state.privateBundles],
-        privateWorkspaces: state.privateWorkspaces.length,
-        privateSessions: state.privateSessions.length,
-        archived: state.archived.length,
-        hasPin: state.pin !== null,
+        ok: outcome.ok !== false,
+        action,
+        message: String(outcome.message ?? ''),
+        mode: after.mode,
+        privateBundles: [...after.privateBundles],
+        privateWorkspaces: after.privateWorkspaces.length,
+        privateSessions: after.privateSessions.length,
+        archived: after.archived.length,
+        hasPin: after.pin !== null,
+        rootSession: typeof after.rootSession === 'string' ? after.rootSession : '',
+        rootPrivate: typeof after.rootSession === 'string' && after.rootSession !== '' && after.privateSessions.includes(after.rootSession),
       }
     },
   })

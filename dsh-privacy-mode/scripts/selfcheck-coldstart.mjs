@@ -301,7 +301,7 @@ async function main() {
     assert.equal(firstPass.ok, true, JSON.stringify(firstPass.problems))
     assert.deepEqual([...world4.archived].sort(), ['s-priv-1', 's-priv-2', 's-user-archived'])
   })
-  engine4.mark('workspace', 'ws-private', 'unclassified')
+  engine4.mark('workspace', 'ws-private', 'public')
   const restored = await engine4.reconcile({ actor: 'harness', reason: 'mark' })
   await checkAsync('dropping the marking in NORMAL unarchives the session we archived', async () => {
     assert.equal(restored.ok, true, JSON.stringify(restored.problems))
@@ -406,7 +406,7 @@ async function main() {
   check('snapshot: classifications and sets are present', () => {
     assert.equal(typeof snapshot.mode, 'string')
     assert.equal(Array.isArray(snapshot.bundles), true)
-    assert.equal(snapshot.bundles.some((bundle) => bundle.classification === 'unclassified'), true)
+    assert.equal(snapshot.bundles.some((bundle) => bundle.classification === 'public'), true)
     assert.equal(typeof snapshot.auditPath, 'string')
     assert.equal(JSON.stringify(snapshot).includes('4821'), false)
   })
@@ -1113,6 +1113,114 @@ async function main() {
   check('disposing the plugin removes the lock', () => {
     assert.equal(afterRelease.application, 'applied')
   })
+
+  // ---- 22. binary auto-classification by creation mode -----------------------
+  const acWorld = makeWorld()
+  const acBox = workspace()
+  const acStore = new PrivacyStore({ dir: acBox.dir, defaultMode: 'normal' })
+  const acEngine = createEngine({ store: acStore, config: config(), services: acWorld })
+  const acBoot = await acEngine.bootstrap()
+  const acSnap = await acEngine.snapshot({ wait: true })
+  check('NORMAL classifies everything it sees as public by default', () => {
+    assert.deepEqual(acBoot.problems, [])
+    assert.equal(acSnap.bundles.every((b) => b.classification === 'private' || b.classification === 'public'), true)
+    assert.equal(acSnap.bundles.some((b) => b.classification === 'public' && b.name === 'beta-plugin'), true)
+    assert.equal(acSnap.workspaces.every((w) => w.classification === 'public'), true)
+    assert.equal(acSnap.sessions.some((s) => s.classification === 'public'), true)
+    assert.equal(acStore.read().privateSessions.length, 0)
+    assert.equal(acStore.read().publicSessions.includes('s-pub-1'), true)
+  })
+  const createdInNormal = acEngine.noteSessionCreated('s-auto-normal')
+  check('a conversation created in NORMAL is public', () => {
+    assert.equal(createdInNormal.classification, 'public')
+    assert.equal(acStore.read().publicSessions.includes('s-auto-normal'), true)
+    assert.equal(acStore.read().privateSessions.includes('s-auto-normal'), false)
+  })
+  await acEngine.switchTo('private')
+  const createdInPrivate = acEngine.noteSessionCreated('s-auto-private')
+  check('a conversation created in PRIVATE (manual, agent or child) is private', () => {
+    assert.equal(acStore.read().mode, 'private')
+    assert.equal(createdInPrivate.classification, 'private')
+    assert.equal(acStore.read().privateSessions.includes('s-auto-private'), true)
+    assert.equal(acStore.read().publicSessions.includes('s-auto-private'), false)
+  })
+  check('the unclassified state is refused', () => {
+    assert.equal(acEngine.mark('session', 's-auto-normal', 'unclassified').ok, false)
+    assert.equal(acEngine.markMany([{ kind: 'session', id: 's-auto-normal', classification: 'unclassified' }]).ok, false)
+  })
+
+  // ---- 23. the ROOT conversation ---------------------------------------------
+  const rootSet = acEngine.setRoot('s-pub-1', { actor: 'harness' })
+  check('ROOT can be set from PRIVATE', () => {
+    assert.equal(rootSet.ok, true, JSON.stringify(rootSet))
+    assert.equal(acStore.read().rootSession, 's-pub-1')
+  })
+  const rootPriv = acEngine.setRootPrivate(true, { actor: 'harness' })
+  check('ROOT privacy can be changed from PRIVATE', () => {
+    assert.equal(rootPriv.ok, true, JSON.stringify(rootPriv))
+    assert.equal(acStore.read().privateSessions.includes('s-pub-1'), true)
+  })
+  acEngine.mark('workspace', 'ws-public', 'private')
+  await acEngine.switchTo('normal')
+  check('the ROOT conversation is not archived or hidden in NORMAL', () => {
+    const st = acStore.read()
+    assert.equal(st.mode, 'normal')
+    assert.equal(acWorld.archived.has('s-pub-1'), false, 'ROOT was archived')
+    assert.equal(st.archived.some((r) => r.sessionId === 's-pub-1'), false)
+    assert.equal(acWorld.archived.has('s-pub-2'), true, 'its sibling in the same private workspace is archived')
+  })
+  const refusedRoot = acEngine.setRoot('s-pub-2', { actor: 'harness' })
+  const refusedPriv = acEngine.setRootPrivate(false, { actor: 'harness' })
+  const refusedMark = acEngine.mark('session', 's-pub-1', 'public')
+  check('ROOT cannot be changed from NORMAL', () => {
+    assert.equal(refusedRoot.ok, false)
+    assert.equal(refusedRoot.error, 'private-mode-required')
+    assert.equal(refusedPriv.ok, false)
+    assert.equal(refusedMark.ok, false)
+    assert.equal(acStore.read().rootSession, 's-pub-1')
+  })
+  acBox.cleanup()
+
+  // ---- 24. the privacy_mode tool: entry needs verification, ROOT only in PRIVATE
+  let toolDef = null
+  const toolService = { register(def) { toolDef = def; return () => { toolDef = null } } }
+  const hWorld = makeWorld()
+  const hBox = workspace()
+  const hStore = new PrivacyStore({ dir: hBox.dir, defaultMode: 'normal' })
+  const hEngine = createEngine({ store: hStore, config: config(), services: hWorld })
+  const disposeH = registerPrivacyTool({ tools: toolService, dataDir: hBox.dir, engine: hEngine })
+  const exec = { agent: { session: { id: 's-pub-1' } } }
+  const denied = await toolDef.execute({ action: 'enter' }, exec)
+  const rootDenied = await toolDef.execute({ action: 'root' }, exec)
+  check('a NORMAL conversation cannot force PRIVATE; verification is required', () => {
+    assert.equal(denied.ok, false)
+    assert.match(denied.message, /verification-required/)
+    assert.equal(hStore.read().mode, 'normal')
+    assert.equal(hEngine.job(), null, 'no switch job may be queued by a conversation')
+    assert.equal(rootDenied.ok, false)
+    assert.equal(rootDenied.message, 'private-mode-required')
+  })
+  await hEngine.switchTo('private')
+  const rooted = await toolDef.execute({ action: 'root' }, exec)
+  const privated = await toolDef.execute({ action: 'root-private' }, exec)
+  check('in PRIVATE the tool can mark the calling conversation as ROOT', () => {
+    assert.equal(rooted.ok, true, JSON.stringify(rooted))
+    assert.equal(hStore.read().rootSession, 's-pub-1')
+    assert.equal(privated.ok, true, JSON.stringify(privated))
+    assert.equal(hStore.read().privateSessions.includes('s-pub-1'), true)
+  })
+  const leaving = await toolDef.execute({ action: 'leave' }, exec)
+  check('the tool can request leaving PRIVATE and returns at once', () => {
+    assert.equal(leaving.ok, true, JSON.stringify(leaving))
+    assert.equal(leaving.message, 'switch-requested')
+  })
+  await settle(hEngine, 8000)
+  check('the requested switch completes in the background', () => {
+    assert.equal(hStore.read().mode, 'normal')
+    assert.equal(hStore.read().rootSession, 's-pub-1')
+  })
+  disposeH()
+  hBox.cleanup()
 
   // ---- report ----------------------------------------------------------------
   for (const result of results) {

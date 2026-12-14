@@ -39,8 +39,21 @@ PRIVATE  everything composed again; private chats readable, tagged and listed by
   both collapsible.
 - **Self-protection.** The privacy-mode plugin's own switch is locked while NORMAL is on: turning
   it off would take the shield with it, so the host refuses that change until PRIVATE is entered.
-- **Bulk classification.** Each section gets "all private / all regular / all unclassified" in one
-  write, one audit line and one reconcile.
+- **Bulk classification.** Each section gets "all private / all regular" in one write, one audit
+  line and one reconcile.
+- **Two classes, decided at creation.** A conversation (opened by hand, started by the agent, or
+  a child / sub-agent conversation), a workspace or an installed plugin created in PRIVATE is
+  private; created in NORMAL it is ordinary. The "unclassified" bucket is gone: whatever is not
+  private is public.
+- **ROOT development conversation.** From PRIVATE, the `privacy_mode` tool with `action: "root"`
+  marks the calling conversation as ROOT; `root-private` / `root-public` set whether it counts as
+  private, `unroot` clears it. ROOT is never hidden, archived or frosted in NORMAL, and its
+  classification can only be changed from PRIVATE.
+- **The tool follows the mode.** `privacy_mode` exists in both modes but is read-only in NORMAL:
+  `action: "enter"` is refused with `verification-required` — entering PRIVATE always needs the
+  verification dialog, so a conversation cannot force it (and never blocks waiting for it). In
+  PRIVATE, `action: "leave"` asks the profile to return to NORMAL; the call returns at once and
+  the switch waits for the calling turn to end.
 
 ## Install
 

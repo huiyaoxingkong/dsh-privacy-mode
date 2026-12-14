@@ -1181,7 +1181,6 @@ window.__ModuleLoader__.load({
           onChange: (event) => onChange(event.target.value),
           'aria-label': dict.classification,
         },
-        h('option', { value: 'unclassified' }, dict.clsNone),
         h('option', { value: 'public' }, set.public),
         h('option', { value: 'private' }, set.private),
       )
@@ -1383,7 +1382,6 @@ window.__ModuleLoader__.load({
           control,
         )
 
-      const unclassified = []
       const sections = [
         { kind: 'bundle', title: dict.bundles, hint: dict.bundlesHint, labels: { private: dict.clsBundlePrivate, public: dict.clsBundlePublic }, items: state.bundles, name: (item) => item.title, sub: (item) => `${item.name} · ${item.version} · ${item.enabled ? dict.enabled : dict.disabled}` },
         { kind: 'workspace', title: dict.workspaces, hint: dict.workspacesHint, labels: { private: dict.clsWorkspacePrivate, public: dict.clsWorkspacePublic }, items: state.workspaces, name: (item) => item.title, sub: (item) => `${item.path} · ${format(dict.sessionsCount, { n: item.sessionCount })}` },
@@ -1465,8 +1463,6 @@ window.__ModuleLoader__.load({
 
         ...sections.map((section) => {
           const items = Array.isArray(section.items) ? section.items : []
-          const pending = items.filter((item) => (item.classification ?? 'unclassified') === 'unclassified')
-          if (pending.length > 0) unclassified.push({ section, pending })
           const shown = items.slice(0, 120)
           return h('div', { className: 'dsh-privacy-section', key: section.kind },
             h('div', { className: 'dsh-privacy-section-head' },
@@ -1475,8 +1471,7 @@ window.__ModuleLoader__.load({
             h('p', { className: 'dsh-privacy-hint' }, section.hint),
             h('div', { className: 'dsh-privacy-inline' },
               h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy || items.length === 0, onClick: () => bulk(section, 'private') }, dict.bulkPrivate),
-              h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy || items.length === 0, onClick: () => bulk(section, 'public') }, dict.bulkPublic),
-              h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy || items.length === 0, onClick: () => bulk(section, 'unclassified') }, dict.bulkNone)),
+              h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy || items.length === 0, onClick: () => bulk(section, 'public') }, dict.bulkPublic)),
             h('div', { className: 'dsh-privacy-card' },
               shown.length === 0
                 ? h('div', { className: 'dsh-privacy-row' }, h('span', { className: 'dsh-privacy-row-sub' }, dict.empty))
@@ -1490,25 +1485,13 @@ window.__ModuleLoader__.load({
                       : h(ClassificationSelect, {
                         dict,
                         labels: section.labels,
-                        value: item.classification ?? 'unclassified',
+                        value: item.classification === 'private' ? 'private' : 'public',
                         onChange: (next) => mark(section.kind, section.kind === 'bundle' ? item.name : item.id, next),
                       }),
                   )))
           )
         }),
 
-        unclassified.length === 0
-          ? null
-          : h('div', { className: 'dsh-privacy-section' },
-            h('div', { className: 'dsh-privacy-section-head' }, h('span', { className: 'dsh-privacy-section-title' }, dict.unclassified)),
-            h('p', { className: 'dsh-privacy-hint' }, dict.unclassifiedHint),
-            h('div', { className: 'dsh-privacy-card' },
-              unclassified.flatMap(({ section, pending }) => pending.slice(0, 40).map((item) =>
-                row(
-                  `pending:${section.kind}:${item.id ?? item.name}`,
-                  section.name(item),
-                  section.kind,
-                  h('span', { className: 'dsh-privacy-pill' }, dict.clsNone)))))),
 
         h('div', { className: 'dsh-privacy-section' },
           h('div', { className: 'dsh-privacy-section-head' }, h('span', { className: 'dsh-privacy-section-title' }, dict.audit)),
@@ -1685,7 +1668,7 @@ window.__ModuleLoader__.load({
           void store.send('/mark', {
             kind: 'session',
             id: sessionId,
-            classification: isPrivate ? 'unclassified' : 'private',
+            classification: isPrivate ? 'public' : 'private',
           }).then((outcome) => {
             setBusy(false)
             if (!outcome.ok) setError(describe(outcome.result))
@@ -1933,7 +1916,8 @@ window.__ModuleLoader__.load({
         const workspacePrivate = shownWorkspace?.classification === 'private'
         // Inside PRIVATE nothing is covered: the point of the mode is to read those
         // chats. The frost exists for the profile that is *not* private.
-        const covered = snapshot.state?.mode !== 'private' && shown !== undefined && (markedPrivate || workspacePrivate)
+        const isRoot = snapshot.state?.rootSession != null && shown !== undefined && shown.id === snapshot.state.rootSession
+        const covered = snapshot.state?.mode !== 'private' && shown !== undefined && !isRoot && (markedPrivate || workspacePrivate)
         const insets = covered ? frostInsets() : undefined
         const frostCard = covered
           ? h('div', {
@@ -1950,7 +1934,7 @@ window.__ModuleLoader__.load({
                 ? h('button', {
                   type: 'button',
                   className: 'dsh-privacy-button',
-                  onClick: () => { void store.send('/mark', { kind: 'session', id: shown.id, classification: 'unclassified' }) },
+                  onClick: () => { void store.send('/mark', { kind: 'session', id: shown.id, classification: 'public' }) },
                 }, dict.frostOff)
                 : h('button', {
                   type: 'button',

@@ -39,7 +39,9 @@ const TITLE_TTL_MS = 60_000
 const IDLE_WAIT_MS = 120_000
 const IDLE_POLL_MS = 250
 
-const CLASSIFICATIONS = new Set(['private', 'public', 'unclassified'])
+// Binary since 0.10: everything is either private or public (the mode it was created
+// in). There is no "unclassified" bucket any more.
+const CLASSIFICATIONS = new Set(['private', 'public'])
 
 function unique(list) {
   return [...new Set(list.filter((item) => typeof item === 'string' && item.trim() !== ''))]
@@ -334,13 +336,18 @@ export function createEngine({ store, config, services, log = () => {}, native =
   }
 
   function hiddenSessionIds(current) {
-    const ids = unique(current.privateSessions)
+    // The ROOT development conversation is never hidden: it stays visible in NORMAL
+    // whatever its classification (and even when its workspace is private).
+    const root = current.rootSession ?? null
+    const ids = unique(current.privateSessions).filter((id) => id !== root)
     const registry = services.workspaceRegistry
     if (registry === undefined) return ids
     for (const workspaceId of current.privateWorkspaces) {
       const workspace = registry.get(workspaceId)
       if (workspace === undefined) continue
-      for (const sessionId of workspace.sessionIds ?? []) ids.push(sessionId)
+      for (const sessionId of workspace.sessionIds ?? []) {
+        if (sessionId !== root) ids.push(sessionId)
+      }
     }
     return unique(ids)
   }
@@ -519,8 +526,110 @@ export function createEngine({ store, config, services, log = () => {}, native =
 
   function classify(privateList, publicList, id) {
     if (privateList.includes(id)) return 'private'
-    if (publicList.includes(id)) return 'public'
-    return 'unclassified'
+    // Anything not marked private is ordinary (public). The third state is gone.
+    return 'public'
+  }
+
+  /**
+   * Auto-classification at creation: a conversation (manually opened, started by the
+   * agent, or a child/sub-agent conversation), a workspace or an installed plugin
+   * belongs to the mode it was created in. The first moment the engine sees an unknown
+   * item it decides from the current mode; there is no "unclassified" bucket.
+   */
+  function absorbNew({ reason = 'auto', actor = 'system', origin = '' } = {}) {
+    const current = state()
+    const privateMode = current.mode === 'private'
+    const next = { ...current }
+    const added = { bundles: [], workspaces: [], sessions: [] }
+    const known = (priv, pub, id) => priv.includes(id) || pub.includes(id)
+    const put = (privKey, pubKey, id) => {
+      if (privateMode) next[privKey] = push(next[privKey], id)
+      else next[pubKey] = push(next[pubKey], id)
+    }
+    for (const bundle of bundleCache.value) {
+      if (bundle.self === true) continue
+      if (known(next.privateBundles, next.publicBundles, bundle.name)) continue
+      put('privateBundles', 'publicBundles', bundle.name)
+      added.bundles.push(bundle.name)
+    }
+    const workspaces = workspaceSnapshot()
+    for (const workspace of workspaces) {
+      if (known(next.privateWorkspaces, next.publicWorkspaces, workspace.id)) continue
+      put('privateWorkspaces', 'publicWorkspaces', workspace.id)
+      added.workspaces.push(workspace.id)
+    }
+    for (const workspace of workspaces) {
+      for (const sessionId of workspace.sessionIds ?? []) {
+        if (known(next.privateSessions, next.publicSessions, sessionId)) continue
+        put('privateSessions', 'publicSessions', sessionId)
+        added.sessions.push(sessionId)
+      }
+    }
+    if (added.bundles.length + added.workspaces.length + added.sessions.length === 0) {
+      return { changed: false, ...added, mode: current.mode }
+    }
+    store.write(next)
+    audit(actor, origin, 'auto-classified', { mode: current.mode, classification: privateMode ? 'private' : 'public', reason, ...added })
+    return { changed: true, ...added, mode: current.mode }
+  }
+
+  /**
+   * `session/created` from the host: a session was just created (the store announces it
+   * before anything can append). It is private when the profile is in PRIVATE right now,
+   * public otherwise — this covers manual chats, agent-started chats and child sessions.
+   */
+  function noteSessionCreated(sessionId, { actor = 'system', origin = 'session/created' } = {}) {
+    if (typeof sessionId !== 'string' || sessionId === '') return { ok: false, error: 'no-session' }
+    const current = state()
+    if (current.privateSessions.includes(sessionId) || current.publicSessions.includes(sessionId)) {
+      return { ok: true, unchanged: true }
+    }
+    const classification = current.mode === 'private' ? 'private' : 'public'
+    const key = classification === 'private' ? 'privateSessions' : 'publicSessions'
+    store.write({ ...current, [key]: push(current[key], sessionId) })
+    audit(actor, origin, 'auto-classified', { mode: current.mode, classification, reason: 'session-created', sessions: [sessionId] })
+    return { ok: true, classification }
+  }
+
+  /**
+   * The ROOT development conversation. It is never hidden in NORMAL; its privacy
+   * classification can only be changed from PRIVATE.
+   */
+  function setRoot(sessionId, { actor = 'ui', origin = '' } = {}) {
+    const current = state()
+    if (current.mode !== 'private') return { ok: false, error: 'private-mode-required' }
+    if (sessionId === null || sessionId === undefined || sessionId === '') {
+      store.write({ ...current, rootSession: null })
+      audit(actor, origin, 'root-set', { root: null })
+      return { ok: true, root: null }
+    }
+    if (typeof sessionId !== 'string') return { ok: false, error: 'missing-id' }
+    const archived = (current.archived ?? []).find((record) => record.sessionId === sessionId)
+    let unarchived = false
+    try {
+      const registry = services.workspaceRegistry
+      if (archived !== undefined && registry !== undefined) {
+        if (archivedByRegistry().includes(sessionId)) registry.unarchiveSession(sessionId)
+        unarchived = true
+      }
+    } catch {
+      unarchived = false
+    }
+    store.write({
+      ...current,
+      rootSession: sessionId,
+      archived: (current.archived ?? []).filter((record) => record.sessionId !== sessionId),
+    })
+    audit(actor, origin, 'root-set', { root: sessionId, unarchived })
+    return { ok: true, root: sessionId, classification: current.privateSessions.includes(sessionId) ? 'private' : 'public' }
+  }
+
+  /** Change whether the ROOT conversation counts as private. PRIVATE mode only. */
+  function setRootPrivate(isPrivate, { actor = 'ui', origin = '' } = {}) {
+    const current = state()
+    if (current.mode !== 'private') return { ok: false, error: 'private-mode-required' }
+    if (typeof current.rootSession !== 'string' || current.rootSession === '') return { ok: false, error: 'no-root' }
+    return mark('session', current.rootSession, isPrivate === true ? 'private' : 'public', { actor, origin })
   }
 
   /**
@@ -529,6 +638,9 @@ export function createEngine({ store, config, services, log = () => {}, native =
    * polling surface does not need them, the management list asks once.
    */
   async function snapshot(options = {}) {
+    // First sight of an unknown bundle/workspace/session makes it belong to the mode the
+    // profile is in right now (no unclassified bucket any more).
+    try { absorbNew({ reason: 'snapshot' }) } catch (error) { log(`absorb failed: ${messageOf(error)}`) }
     const current = state()
     const withTitles = options.titles === true
     // `wait` is for the management page, which needs the real list on first paint.
@@ -551,6 +663,9 @@ export function createEngine({ store, config, services, log = () => {}, native =
         : current.privateBundles.filter((name) => bundles.some((bundle) => bundle.name === name && bundle.enabled === true)),
       /** Bundles NORMAL uninstalled; PRIVATE puts them back. */
       vault: current.vault.map((item) => item.name),
+      /** The ROOT development conversation: never hidden in NORMAL. */
+      rootSession: current.rootSession ?? null,
+      rootPrivate: current.rootSession != null && current.privateSessions.includes(current.rootSession),
       /** Whether the host can raise the system dialog without the browser. */
       native: nativeCache,
       credential: publicCredential(current.credential),
@@ -623,6 +738,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
   }
 
   async function reconcile({ actor = 'system', origin = '', reason = 'reconcile', sessionId } = {}) {
+    try { absorbNew({ reason, actor: 'system', origin }) } catch (error) { log(`absorb failed: ${messageOf(error)}`) }
     const current = state()
     const manager = services.pluginManager
     const registry = services.workspaceRegistry
@@ -1055,6 +1171,11 @@ export function createEngine({ store, config, services, log = () => {}, native =
     if (typeof id !== 'string' || id === '') return { ok: false, error: 'missing id' }
     if (kind === 'bundle' && id === SELF_BUNDLE) return { ok: false, error: 'this bundle cannot be marked private' }
     const current = state()
+    // The ROOT conversation's classification is fixed while NORMAL is on: it is changed
+    // from PRIVATE only.
+    if (kind === 'session' && current.rootSession === id && current.mode !== 'private') {
+      return { ok: false, error: 'private-mode-required' }
+    }
     const next = { ...current }
     const pairs = {
       bundle: ['privateBundles', 'publicBundles'],
@@ -1380,7 +1501,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
       session: ['privateSessions', 'publicSessions'],
     }
     const next = { ...state() }
-    const counts = { private: 0, public: 0, unclassified: 0 }
+    const counts = { private: 0, public: 0 }
     let applied = 0
     for (const item of items) {
       const pair = pairs[item?.kind]
@@ -1388,18 +1509,21 @@ export function createEngine({ store, config, services, log = () => {}, native =
       const id = typeof item?.id === 'string' ? item.id : ''
       if (id === '') continue
       if (item.kind === 'bundle' && id === SELF_BUNDLE) continue
-      const classification = CLASSIFICATIONS.has(item.classification) ? item.classification : 'unclassified'
+      // ROOT is changed from PRIVATE only, bulk included.
+      if (item.kind === 'session' && next.rootSession === id && next.mode !== 'private') continue
+      // Binary classification: anything that is not explicitly private or public is
+      // ignored instead of being reset to a third state.
+      if (item.classification !== 'private' && item.classification !== 'public') continue
+      const classification = item.classification
       const [privateKey, publicKey] = pair
       next[privateKey] = without(next[privateKey], id)
       next[publicKey] = without(next[publicKey], id)
       if (classification === 'private') {
         next[privateKey] = push(next[privateKey], id)
         counts.private += 1
-      } else if (classification === 'public') {
+      } else {
         next[publicKey] = push(next[publicKey], id)
         counts.public += 1
-      } else {
-        counts.unclassified += 1
       }
       applied += 1
     }
@@ -1644,6 +1768,10 @@ export function createEngine({ store, config, services, log = () => {}, native =
     diagnostics,
     invalidateBundles,
     noteClientError,
+    absorbNew,
+    noteSessionCreated,
+    setRoot,
+    setRootPrivate,
     auditTail: (limit) => store.auditTail(limit),
     auditPath: store.auditPath,
     statePath: store.statePath,

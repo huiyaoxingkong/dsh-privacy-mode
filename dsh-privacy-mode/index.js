@@ -97,45 +97,41 @@ export function apply(ctx, rawConfig) {
     }
   }, 'privacy-mode: bundle cache')
 
-  // The `privacy_mode` tool follows the mode, not a preset: a conversation that is
-  // already open keeps its preset forever, so a preset-only row could never appear in
-  // the session the user is actually talking to. Registered on entry, disposed on
-  // exit — which is also why a NORMAL catalog cannot contain it.
+  // The `privacy_mode` tool is present in both modes. What it may do depends on the
+  // live mode: in NORMAL it is read-only and cannot enter PRIVATE (that needs the
+  // verification dialog), in PRIVATE it can ask to leave or manage the ROOT session.
   ctx.effect(() => {
+    const tools = ctx.get('tools')
+    if (tools === undefined || typeof tools.register !== 'function') return () => {}
     let disposeTool = null
-    const off = engine.subscribeMode((mode) => {
-      if (mode === 'private') {
-        if (disposeTool !== null) return
-        const tools = ctx.get('tools')
-        if (tools === undefined || typeof tools.register !== 'function') return
-        try {
-          disposeTool = registerPrivacyTool({ tools, dataDir: config.dataDir })
-        } catch (error) {
-          log(`privacy_mode tool registration failed: ${String(error)}`)
-        }
-        return
-      }
-      if (disposeTool !== null) {
-        try {
-          disposeTool()
-        } catch (error) {
-          log(`privacy_mode tool disposal failed: ${String(error)}`)
-        }
-        disposeTool = null
-      }
-    })
+    try {
+      disposeTool = registerPrivacyTool({ tools, dataDir: config.dataDir, engine })
+    } catch (error) {
+      log(`privacy_mode tool registration failed: ${String(error)}`)
+    }
     return () => {
-      off()
       if (disposeTool !== null) {
-        try {
-          disposeTool()
-        } catch {
-          // Unloading is the end of the row either way.
-        }
+        try { disposeTool() } catch { /* unloading is the end of the row either way */ }
         disposeTool = null
       }
     }
   }, 'privacy-mode: privacy_mode tool')
+
+  // Every new session — opened by hand, started by the agent, or a child / sub-agent
+  // conversation — belongs to the mode it was created in. `session/created` is
+  // announced before anything can append to the session.
+  ctx.effect(() => {
+    if (typeof ctx.on !== 'function') return () => {}
+    const dispose = ctx.on('session/created', (session) => {
+      try {
+        const id = typeof session?.id === 'string' ? session.id : ''
+        if (id !== '') engine.noteSessionCreated(id)
+      } catch (error) {
+        log(`session classification failed: ${String(error)}`)
+      }
+    })
+    return () => { if (typeof dispose === 'function') dispose() }
+  }, 'privacy-mode: session creation')
 
   // A bundle installed in PRIVATE is a private bundle from the start; installed in
   // NORMAL it is an ordinary one. No bundle is toggled at install time — this only
