@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 — 2026-12-14
+
+- An install event no longer classifies a bundle as public when it is already marked private (or
+  waiting in the vault). Draining the vault in NORMAL re-triggers the install hook; without this
+  guard a restored private bundle was briefly reclassified `public` before the reconcile wrote
+  its own state back.
+
 ## 0.8.0 — 2026-12-14
 
 - **Policy change: private bundles stay installed.** NORMAL switches a private bundle off and

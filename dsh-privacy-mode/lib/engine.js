@@ -1505,6 +1505,11 @@ export function createEngine({ store, config, services, log = () => {}, native =
       return { ok: false, error: 'not-classifiable' }
     }
     const current = state()
+    // A bundle already marked private stays private: reinstalling it (draining the vault
+    // after an upgrade, or installing it by hand) must not turn it into a public one.
+    if (current.privateBundles.includes(name) || current.vault.some((item) => item.name === name)) {
+      return { ok: true, classification: 'private', unchanged: true }
+    }
     const classification = current.mode === 'private' ? 'private' : 'public'
     const key = classification === 'private' ? 'privateBundles' : 'publicBundles'
     const otherKey = classification === 'private' ? 'publicBundles' : 'privateBundles'
