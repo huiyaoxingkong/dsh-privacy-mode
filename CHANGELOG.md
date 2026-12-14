@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.1 — 2026-12-14
+
+- Boot reconcile runs outside the HMR transaction context it inherited from `apply`: the plugin
+  manager's reload refused with "HMR transactions cannot be nested", so removal (and any toggle)
+  from the boot path failed. It now uses the HMR service's own `AsyncLocalStorage.exit`, the same
+  escape the service uses for its watchers.
+- The job watchdog restarts its clock on every reported step (`lastProgressAt`), because a
+  `pnpm remove`/`pnpm add` of one bundle takes about ten seconds and a switch moves two.
+- Failed plugin-manager changes report the underlying diagnostic and pnpm output instead of just
+  `failed`.
+- Checks: 71 engine cases.
+
 ## 0.7.0 — 2026-12-14
 
 - **Private bundles are uninstalled in NORMAL, not only disabled.** DSH 0.3.0 keeps a disabled

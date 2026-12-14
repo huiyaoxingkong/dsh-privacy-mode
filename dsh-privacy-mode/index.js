@@ -150,14 +150,36 @@ export function apply(ctx, rawConfig) {
     }
   }, 'privacy-mode: install classification')
 
+  /**
+   * Run `fn` outside any HMR transaction context inherited from the apply call.
+   *
+   * A timer scheduled while this plugin is being applied keeps the HMR transaction's
+   * AsyncLocalStorage store. The boot reconcile then calls the plugin manager, whose
+   * reload enters `hmr.runExclusive` — which refuses a store that is already inside
+   * a transaction ("HMR transactions cannot be nested"). Leaving the context here is
+   * the same `AsyncLocalStorage.exit` the HMR service uses for its own watchers.
+   */
+  const leaveHmrContext = (fn) => {
+    try {
+      const hmr = ctx.get('hmr')
+      const storage = hmr?.executing
+      if (storage !== undefined && typeof storage.exit === 'function') return storage.exit(fn)
+    } catch {
+      // No hmr service, or a shape that no longer exposes the storage: run as is.
+    }
+    return fn()
+  }
+
   ctx.effect(() => {
     const timer = setTimeout(() => {
-      engine.bootstrap().then(
-        (report) => {
-          if (report.problems?.length > 0) log(`bootstrap reported: ${report.problems.join('; ')}`)
-        },
-        (error) => log(`bootstrap failed: ${String(error)}`),
-      )
+      leaveHmrContext(() => {
+        engine.bootstrap().then(
+          (report) => {
+            if (report.problems?.length > 0) log(`bootstrap reported: ${report.problems.join('; ')}`)
+          },
+          (error) => log(`bootstrap failed: ${String(error)}`),
+        )
+      })
     }, BOOTSTRAP_DELAY_MS)
     return () => clearTimeout(timer)
   }, 'privacy-mode: bootstrap')

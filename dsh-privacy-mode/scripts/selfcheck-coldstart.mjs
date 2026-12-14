@@ -1040,6 +1040,28 @@ async function main() {
   })
   vaultBox.cleanup()
 
+  // ---- 20. a slow step is not mistaken for a hung job ------------------------
+  // pnpm remove/install can take ~10 s per bundle. The watchdog clock restarts on
+  // each reported step, so a job whose every step is under the limit is not stale
+  // even when the whole job runs longer than the limit.
+  const pdWorld = makeWorld({ toggleDelayMs: 150 })
+  const pdBox = workspace()
+  const pdStore = new PrivacyStore({ dir: pdBox.dir, defaultMode: 'normal' })
+  const pdEngine = createEngine({ store: pdStore, config: config({ staleJobMs: 200 }), services: pdWorld })
+  pdEngine.mark('bundle', 'beta-plugin', 'private')
+  pdEngine.mark('bundle', 'gamma-plugin', 'private')
+  pdEngine.requestReconcile({ reason: 'manual' })
+  await sleep(230)
+  const midJob = pdEngine.job()
+  await settle(pdEngine, 6000)
+  check('progress resets the staleness clock', () => {
+    assert.equal(midJob.status, 'running', JSON.stringify(midJob))
+    assert.notEqual(midJob.stale, true, 'a step in progress was called stale')
+    const last = pdEngine.job()
+    assert.equal(last.status, 'done', JSON.stringify(last))
+  })
+  pdBox.cleanup()
+
   // ---- report ----------------------------------------------------------------
   for (const result of results) {
     console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.ok ? '' : `\n      ${result.error}`}`)

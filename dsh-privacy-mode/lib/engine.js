@@ -61,6 +61,25 @@ function messageOf(error) {
 }
 
 /**
+ * A failed plugin-manager change, in one line for `problems` and the audit.
+ * ManagementError carries a `code` (and sometimes `message`); pnpm's own output sits
+ * in `packageResult` and is the only place a real reason shows up.
+ */
+function describeChange(result) {
+  if (result === null || typeof result !== 'object') return 'no result'
+  const parts = [String(result.application ?? 'unknown'), String(result.stage ?? '')].filter((part) => part !== '')
+  const error = result.error
+  if (error !== undefined && error !== null) {
+    if (typeof error === 'string') parts.push(error)
+    else parts.push(String(error.diagnostic ?? error.code ?? error.message ?? JSON.stringify(error).slice(0, 200)))
+  }
+  const output = result.packageResult?.output ?? result.packageResult?.stderr ?? result.packageResult?.stdout ?? ''
+  if (typeof output === 'string' && output.trim() !== '') parts.push(output.trim().split(/\r?\n/u).slice(-3).join(' ').slice(0, 400))
+  if (typeof result.packageResult?.logPath === 'string') parts.push(result.packageResult.logPath)
+  return parts.join(' / ')
+}
+
+/**
  * The spec to reinstall a bundle from, recorded before NORMAL uninstalls it.
  * Local links keep their `link:`/`file:` source; registry packages pin the exact
  * version that was installed, so a restore never silently upgrades.
@@ -98,11 +117,21 @@ export function createEngine({ store, config, services, log = () => {}, native =
   let idleWait = null
   /** A newer request asks the current job to stop before it touches any bundle. */
   let cancelRequested = false
-  /** Past this age a "running" job is treated as abandoned, not as a reason to refuse. */
+  /**
+   * Past this age without progress a "running" job is treated as abandoned, not as a
+   * reason to refuse. A vault install/remove runs pnpm and can take ten seconds per
+   * bundle, so the clock restarts on every step the engine reports through `noteProgress`.
+   */
   const STALE_JOB_MS = Number.isFinite(config.staleJobMs) && config.staleJobMs > 0 ? config.staleJobMs : 30_000
 
   function jobStale(record) {
-    return record !== null && record.status === 'running' && Date.now() - record.startedAt > STALE_JOB_MS
+    return record !== null && record.status === 'running' && Date.now() - (record.lastProgressAt ?? record.startedAt) > STALE_JOB_MS
+  }
+
+  /** Record that the running job moved on to another long step. */
+  function noteProgress(step) {
+    if (job === null || job.status !== 'running') return
+    job = { ...job, lastProgressAt: Date.now(), step }
   }
 
   function jobSummary() {
@@ -604,6 +633,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
     // step that can make a switch feel like a hang.
     const startedAt = Date.now()
     const timings = []
+    noteProgress('await-idle')
     // A bundle toggle disposes live agents, so the calling session gets to finish its
     // turn first. Bounded: a long agent run must not park the queue forever.
     const idle = await awaitIdle(sessionId)
@@ -630,6 +660,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
               continue
             }
             const installAt = Date.now()
+            noteProgress(`install:${item.name}`)
             try {
               const result = await manager.installBundle(item.spec)
               timings.push({ step: `install:${item.name}`, ms: Date.now() - installAt })
@@ -660,6 +691,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
           const want = desiredBundleEnabled(current, bundle)
           if (want === bundle.enabled) continue
           const stepAt = Date.now()
+          noteProgress(`${want ? 'enable' : 'disable'}:${bundle.name}`)
           const result = await manager.setBundleEnabled(bundle.name, want)
           timings.push({ step: `${want ? 'enable' : 'disable'}:${bundle.name}`, ms: Date.now() - stepAt })
           const application = result?.application ?? 'unknown'
@@ -697,12 +729,13 @@ export function createEngine({ store, config, services, log = () => {}, native =
             if (bundle.installed === false || enabledNow === true || bundle.removable !== true) continue
             if (cancelRequested) throw new Error('superseded by a newer request')
             const removeAt = Date.now()
+            noteProgress(`remove:${bundle.name}`)
             try {
               const result = await manager.removeBundle(bundle.name)
               timings.push({ step: `remove:${bundle.name}`, ms: Date.now() - removeAt })
               const application = result?.application ?? 'unknown'
               if (application === 'failed' || application === 'cancelled') {
-                problems.push(`remove ${bundle.name}: ${application}`)
+                problems.push(`remove ${bundle.name}: ${describeChange(result)}`)
                 continue
               }
             } catch (error) {
