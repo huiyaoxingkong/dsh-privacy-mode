@@ -710,8 +710,9 @@ export function createEngine({ store, config, services, log = () => {}, native =
     let unarchived = false
     try {
       const registry = services.workspaceRegistry
-      if (archived !== undefined && registry !== undefined) {
-        if (archivedByRegistry().includes(sessionId)) registry.unarchiveSession(sessionId)
+      if (registry !== undefined && archivedByRegistry().includes(sessionId)) {
+        // Fire and forget here (setRoot is synchronous); reconcile repeats it and reports problems.
+        try { void Promise.resolve(registry.unarchiveSession(sessionId)).catch(() => {}) } catch { /* handled by reconcile */ }
         unarchived = true
       }
     } catch {
@@ -1082,6 +1083,21 @@ export function createEngine({ store, config, services, log = () => {}, native =
       if (registry !== undefined) {
         const hidden = hiddenSessionIds(current)
         const already = new Set(archivedByRegistry())
+        // The ROOT development conversation must stay visible and usable in NORMAL. Whatever
+        // archived it (an older build, DSH itself), give it back on every reconcile.
+        const rootId = typeof current.rootSession === 'string' && current.rootSession !== '' ? current.rootSession : ''
+        let rootRestored = false
+        if (rootId !== '' && already.has(rootId)) {
+          try {
+            await registry.unarchiveSession(rootId)
+            already.delete(rootId)
+            rootRestored = true
+            unarchived.push(rootId)
+            audit('system', 'root', 'root-unarchived', { sessionId: rootId })
+          } catch (error) {
+            problems.push(`unarchive ROOT ${rootId}: ${messageOf(error)}`)
+          }
+        }
         // Records we created are ours to restore. A session the user archived by hand
         // is remembered only so a later switch does not try to restore it.
         const owned = current.archived.filter((record) => record.reason !== 'already-archived')
@@ -1131,6 +1147,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
           }
           next.archived = keep
         }
+        if (rootId !== '') next.archived = next.archived.filter((record) => record.sessionId !== rootId)
       } else {
         problems.push('workspaceRegistry is unavailable, so no session was archived')
       }

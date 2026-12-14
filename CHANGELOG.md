@@ -9,6 +9,18 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 0.11.6 — 2026-12-15
+
+- **ROOT stays visible and usable in NORMAL.** Reconcile now always gives the ROOT conversation
+  back if the workspace registry has it archived — whether it was archived by an older build, by
+  a manual action or by DSH itself — and never records it as archived again. `setRoot` also asks
+  the registry to unarchive the session unconditionally. The ROOT conversation keeps its
+  classification, is excluded from the archive list in NORMAL and is not frosted there; the
+  composer chip still shows `· 已 ROOT` in developer mode. (Two new engine checks: an archived
+  ROOT is restored on the next reconcile in NORMAL, and a following reconcile does not archive
+  it again.)
+- Checks: 113 engine cases.
+
 ## 0.11.5 — 2026-12-15
 
 - **ROOT 标识.** The ROOT conversation now carries an explicit **「已 ROOT」** badge next to its

@@ -1472,6 +1472,37 @@ async function main() {
     dvBox.cleanup()
   }
 
+  // ---- 30. ROOT stays visible and usable in NORMAL --------------------------------
+  {
+    const rvWorld = makeWorld()
+    const rvBox = workspace()
+    const rvStore = new PrivacyStore({ dir: rvBox.dir, defaultMode: 'private' })
+    const rvEngine = createEngine({ store: rvStore, config: config(), services: rvWorld })
+    rvEngine.noteSessionCreated('rv-root')
+    rvEngine.mark('session', 'rv-root', 'private', { actor: 'harness' })
+    rvEngine.setRoot('rv-root', { actor: 'harness' })
+    // Simulate what an older build or DSH itself did: the ROOT session ended up archived.
+    rvWorld.archived.add('rv-root')
+    rvStore.write({ ...rvStore.read(), mode: 'normal', archived: [{ sessionId: 'rv-root', archivedAt: new Date().toISOString(), reason: 'private' }] })
+    const rvReport = await rvEngine.reconcile({ actor: 'harness', reason: 'boot' })
+    check('a ROOT conversation archived by anything is restored on the next reconcile in NORMAL', () => {
+      assert.deepEqual(rvReport.problems, [], JSON.stringify(rvReport.problems))
+      assert.equal(rvWorld.archived.has('rv-root'), false, 'ROOT still archived in the registry')
+      assert.equal(rvReport.unarchived.includes('rv-root'), true, JSON.stringify(rvReport.unarchived))
+      const st = rvStore.read()
+      assert.equal(st.mode, 'normal')
+      assert.equal(st.rootSession, 'rv-root')
+      assert.equal((st.archived ?? []).some((record) => record.sessionId === 'rv-root'), false)
+      assert.equal(rvEngine.hiddenSessionIds(st).includes('rv-root'), false)
+    })
+    // And a fresh reconcile does not archive it again.
+    await rvEngine.reconcile({ actor: 'harness', reason: 'boot' })
+    check('ROOT is not archived again while NORMAL is on', () => {
+      assert.equal(rvWorld.archived.has('rv-root'), false)
+    })
+    rvBox.cleanup()
+  }
+
   // ---- report ----------------------------------------------------------------
   for (const result of results) {
     console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.ok ? '' : `\n      ${result.error}`}`)
