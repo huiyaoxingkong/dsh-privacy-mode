@@ -25,6 +25,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { createEngine } from '../lib/engine.js'
+import { guardSelfBundle } from '../lib/lock.js'
 import { PrivacyStore, verifyPin } from '../lib/store.js'
 import { registerPrivacyTool } from '../tools.js'
 
@@ -1075,6 +1076,43 @@ async function main() {
     assert.equal(last.status, 'done', JSON.stringify(last))
   })
   pdBox.cleanup()
+
+  // ---- 21. the privacy plugin's own switch is locked in NORMAL ----------------
+  const lockManager = {
+    calls: [],
+    async setBundleEnabled(name, enabled) {
+      this.calls.push(['set', name, enabled])
+      return { changed: true, application: 'applied', stage: 'enable', target: name, enabled }
+    },
+    async removeBundle(name) {
+      this.calls.push(['remove', name])
+      return { changed: true, application: 'applied', stage: 'remove', target: name }
+    },
+  }
+  let lockMode = 'normal'
+  const releaseLock = guardSelfBundle(lockManager, { locked: () => lockMode !== 'private' })
+  const refusedOff = await lockManager.setBundleEnabled('dsh-privacy-mode', false)
+  const refusedRemove = await lockManager.removeBundle('dsh-privacy-mode')
+  await lockManager.setBundleEnabled('beta-plugin', false)
+  await lockManager.setBundleEnabled('dsh-privacy-mode', true)
+  lockMode = 'private'
+  const allowedOff = await lockManager.setBundleEnabled('dsh-privacy-mode', false)
+  check('the privacy plugin cannot be switched off in NORMAL', () => {
+    assert.equal(refusedOff.application, 'failed', JSON.stringify(refusedOff))
+    assert.equal(refusedOff.error.code, 'operation-error')
+    assert.equal(refusedRemove.application, 'failed', JSON.stringify(refusedRemove))
+    assert.equal(lockManager.calls.length, 3, JSON.stringify(lockManager.calls))
+    assert.deepEqual(lockManager.calls[0], ['set', 'beta-plugin', false])
+    assert.deepEqual(lockManager.calls[1], ['set', 'dsh-privacy-mode', true])
+    assert.equal(allowedOff.application, 'applied')
+    assert.deepEqual(lockManager.calls[2], ['set', 'dsh-privacy-mode', false])
+  })
+  releaseLock()
+  lockMode = 'normal'
+  const afterRelease = await lockManager.setBundleEnabled('dsh-privacy-mode', false)
+  check('disposing the plugin removes the lock', () => {
+    assert.equal(afterRelease.application, 'applied')
+  })
 
   // ---- report ----------------------------------------------------------------
   for (const result of results) {

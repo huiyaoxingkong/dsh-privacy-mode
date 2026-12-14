@@ -37,6 +37,8 @@ PRIVATE  everything composed again; private chats readable, tagged and listed by
   workspace tree, and its content stays frosted outside PRIVATE.
 - **Grouped navigation.** Inside PRIVATE the workspace list is split into 常规工作区 and 隐私工作区,
   both collapsible.
+- **Self-protection.** The privacy-mode plugin's own switch is locked while NORMAL is on: turning
+  it off would take the shield with it, so the host refuses that change until PRIVATE is entered.
 - **Bulk classification.** Each section gets "all private / all regular / all unclassified" in one
   write, one audit line and one reconcile.
 

@@ -1,17 +1,19 @@
 # Changelog
 
-## 0.8.3 — 2026-12-14
+## 0.9.0 — 2026-12-14
 
-- **Private bundles are uninstalled in NORMAL again (default).** 0.8.0/0.8.1/0.8.2 had switched
-  them off and left them installed; the default is once more: NORMAL uninstalls each private
-  bundle into `state.vault` (after switching it off) and PRIVATE reinstalls it from the recorded
-  spec — registry packages pinned to the exact version, `link:`/`file:` sources verbatim.
-  `vaultPrivateBundles: false` keeps the 0.8.1 behaviour: installed, switched off.
-- The privacy-mode plugin (`dsh-privacy-mode`) itself is unchanged: an ordinary installed plugin,
-  never hidden. Boot reconcile runs outside the inherited HMR context (0.7.1), the overlay has an
-  error boundary + `client-error` audit (0.8.0) and a reinstalled private bundle stays private
-  (0.8.1).
-- Checks: 72 engine cases.
+- **The privacy-mode plugin's own switch is locked in NORMAL.** Turning `dsh-privacy-mode` off in
+  NORMAL would take its routes and the shield with it. The host now guards the plugin manager's
+  `setBundleEnabled` / `removeBundle` for this bundle while the mode is not PRIVATE: the call never
+  reaches the real change and the caller gets a failed result with a diagnostic. Inside PRIVATE
+  the switch works as usual. The lock is installed by `apply` and removed on dispose.
+- **Private bundles are uninstalled in NORMAL again (default).** 0.8.0–0.8.2 had switched them off
+  and left them installed; the default is once more: NORMAL uninstalls each private bundle into
+  `state.vault` (after switching it off) and PRIVATE reinstalls it from the recorded spec —
+  registry packages pinned to the exact version, `link:`/`file:` sources verbatim.
+  `vaultPrivateBundles: false` keeps the installed-but-disabled behaviour.
+- The privacy-mode plugin itself is unchanged: an ordinary installed plugin, never hidden.
+- Checks: 74 engine cases.
 
 ## 0.8.2 — 2026-12-14
 

@@ -14,6 +14,7 @@
  */
 import { createEngine } from './lib/engine.js'
 import { createNativeVerifier } from './lib/native-verify.js'
+import { guardSelfBundle } from './lib/lock.js'
 import { registerRoutes } from './lib/routes.js'
 import { defaultDataDir, PrivacyStore } from './lib/store.js'
 import { registerPrivacyTool } from './tools.js'
@@ -78,6 +79,13 @@ export function apply(ctx, rawConfig) {
   void engine.probeNative()
 
   ctx.effect(() => registerRoutes(ctx, { engine, log }), 'privacy-mode: routes')
+
+  // The privacy-mode plugin's own switch is locked while NORMAL is on: switching it off
+  // would take the shield with it. PRIVATE may switch it off like any other bundle.
+  ctx.effect(() => guardSelfBundle(services.pluginManager, {
+    locked: () => { try { return engine.state().mode !== 'private' } catch { return true } },
+    log,
+  }), 'privacy-mode: self switch lock')
 
   // Another writer (the Plugins page, the tools API, a retry of our own toggle) can
   // change the bundle list at any time; the cached listing stops being true then.
