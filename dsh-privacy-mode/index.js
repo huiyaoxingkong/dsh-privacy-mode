@@ -22,7 +22,7 @@ import { registerPrivacyTool } from './tools.js'
 export const name = 'dsh-privacy-mode'
 
 /** Hard dependencies: without the manager or a workspace registry a switch is meaningless. */
-export const inject = ['pluginManager', 'webServer', 'workspaceRegistry']
+export const inject = ['pluginManager', 'webServer', 'workspaceRegistry', 'tools']
 
 /** Boot delay before the first reconciliation, so the Loader has settled. */
 const BOOTSTRAP_DELAY_MS = 400
@@ -101,7 +101,7 @@ export function apply(ctx, rawConfig) {
   // live mode: in NORMAL it is read-only and cannot enter PRIVATE (that needs the
   // verification dialog), in PRIVATE it can ask to leave or manage the ROOT session.
   ctx.effect(() => {
-    const tools = ctx.get('tools')
+    const tools = ctx.tools ?? ctx.get('tools')
     if (tools === undefined || typeof tools.register !== 'function') return () => {}
     let disposeTool = null
     try {

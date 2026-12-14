@@ -9,6 +9,33 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 0.11.0 — 2026-12-15
+
+- **ROOT management area in the manager (PRIVATE).** A "ROOT 开发对话" section shows the ROOT
+  conversation's title and whether it counts as private; it can set the current conversation as
+  ROOT, toggle ROOT private/regular, or clear ROOT. Changing ROOT back to an ordinary private or
+  regular conversation (manager, `/root/privacy`, tool `root-private`/`root-public`, bulk) applies
+  that classification and **removes the ROOT status** (`rootSession` becomes empty).
+- **`privacy_mode` tool registration fixed.** `tools` is now a declared dependency and read via
+  `ctx.tools`; the tool is actually registered from `apply` in both modes.
+- **Archive and permanent delete (PRIVATE only).** Session rows in the manager get 归档 and, for
+  archived conversations, 彻底删除. Archiving keeps the conversation's classification exactly as
+  it was and does not add it to the switch-managed archive list. Archived conversations can no
+  longer be adjusted (`mark` / `markMany` answer `archived-session`, including through a group).
+  Permanent deletion is for archived conversations only, refuses ROOT, removes the session's log
+  directory under `<DSH_HOME>/sessions`, detaches it from its workspace and forgets it in the
+  privacy state (`archive-first` for unarchived ones).
+- **Conversation titles are readable again.** `readTitleSnapshots` answers with settled results
+  (`{ sessionId, status, value: { session, title } }`); the old reader looked for the title at the
+  wrong depth, so every row fell back to its raw id. Titles are now extracted properly; without a
+  generated title the row reads `未命名对话 <last 8 of id>`.
+- **Windows Hello / platform authenticator enrolment.** The credential section reflects the real
+  state: `用 Windows Hello 开启` raises the system dialog once (`/native/enroll`) and persists
+  `nativeEnrolled`; afterwards the section shows it as on, the prompt offers it alongside the
+  password, and it can be turned off again. The wording is now "都可以用它" (both the password
+  and the platform authenticator can be used), not "都用它".
+- Checks: 107 engine cases.
+
 ## 0.10.0 — 2026-12-15
 
 - **Two classes only; everything is decided when it is created.** A conversation — opened by

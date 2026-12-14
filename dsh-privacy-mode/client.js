@@ -118,7 +118,10 @@ window.__ModuleLoader__.load({
         pinSetupDone: '密码已设置。',
         credentialSection: '指纹 / 安全密钥',
         credentialSet: '已开启：进入隐私模式时由 {method} 验证。',
-        credentialUnset: '未开启。开启时由系统弹窗验证一次，之后进入隐私模式都用它，不必输密码。',
+        credentialUnset: '未开启。开启时由系统弹窗验证一次，之后进入隐私模式都可以用它，不必输密码。',
+    nativeCredentialSet: '已开启：{method}。进入隐私模式都可以用它，也可以继续用密码。',
+    nativeCredentialEnable: '用 {method} 开启',
+    nativeCredentialClear: '关闭 {method} 解锁',
         credentialAdd: '用 {method} 开启',
         credentialRemove: '移除',
         credentialAdded: '已开启，并通过 {method} 验证。',
@@ -256,7 +259,10 @@ window.__ModuleLoader__.load({
         pinSetupDone: 'Password set.',
         credentialSection: 'Fingerprint / security key',
         credentialSet: 'On. Entering private mode is verified by {method}.',
-        credentialUnset: 'Off. Turning it on runs one system verification; after that entering private mode uses it instead of the password.',
+        credentialUnset: 'Off. Turning it on runs one system verification; after that entering private mode can also use it instead of the password.',
+    nativeCredentialSet: 'On: {method}. You can use it as well as the password to enter private mode.',
+    nativeCredentialEnable: 'Turn on with {method}',
+    nativeCredentialClear: 'Turn off {method} unlock',
         credentialAdd: 'Turn on with {method}',
         credentialRemove: 'Remove',
         credentialAdded: 'On, and verified through {method}.',
@@ -1186,6 +1192,9 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** The session the composer is showing, mirrored for the module-level Manager. */
+    let liveActiveSessionId = ''
+
     function Manager({ ctx, store, dict, onClose, onEnterPrivate }) {
       const snapshot = useSnapshot(store)
       const [audit, setAudit] = React.useState({ entries: [], path: '' })
@@ -1388,7 +1397,44 @@ window.__ModuleLoader__.load({
         { kind: 'session', title: dict.sessions, hint: dict.sessionsHint, labels: { private: dict.clsSessionPrivate, public: dict.clsSessionPublic }, items: state.sessions.filter((item) => item.parentListed !== true), name: (item) => item.title, sub: (item) => `${item.id}${item.groupSize > 1 ? ` · ${item.groupSize} 个对话（整组调整）` : ''}${item.archived ? ` · ${dict.archived}` : ''}` },
       ]
 
+      const sessionAction = async (path, payload) => {
+        setBusy(true)
+        setMessage('')
+        const out = await store.send(path, payload)
+        setBusy(false)
+        if (!out.ok) setMessage(describe(out.result))
+        else await refresh()
+      }
+      const nativeEnroll = async () => {
+        setBusy(true)
+        setMessage('')
+        const out = await store.send('/native/enroll', {})
+        setBusy(false)
+        if (!out.ok) setMessage(nativeFailure(dict, out.result))
+      }
+      const nativeDisable = async () => {
+        setBusy(true)
+        setMessage('')
+        const out = await store.send('/native/clear', {})
+        setBusy(false)
+        if (!out.ok) setMessage(describe(out.result))
+      }
+      const rootSessionId = typeof state.rootSession === 'string' && state.rootSession !== '' ? state.rootSession : null
+      const rootItem = rootSessionId === null ? undefined : (state.sessions ?? []).find((item) => item.id === rootSessionId)
+      const rootPanel = h('div', { className: 'dsh-privacy-section' },
+        h('div', { className: 'dsh-privacy-section-head' }, h('span', { className: 'dsh-privacy-section-title' }, 'ROOT 开发对话')),
+        h('p', { className: 'dsh-privacy-hint' }, rootSessionId === null
+          ? '尚未指定 ROOT。ROOT 仅在隐私模式下可设置；在常规模式下它照常显示和使用。'
+          : `ROOT：${rootItem?.title ?? rootSessionId}（${state.rootPrivate === true ? '计为隐私' : '计为常规'}）。只能在隐私模式下更改。`),
+        state.mode === 'private'
+          ? h('div', { className: 'dsh-privacy-inline' },
+            h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy || liveActiveSessionId === '' || rootSessionId === liveActiveSessionId, onClick: () => { void sessionAction('/root', { sessionId: liveActiveSessionId }) } }, rootSessionId === liveActiveSessionId ? '当前对话就是 ROOT' : '把当前对话设为 ROOT'),
+            rootSessionId === null ? null : h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: () => { void sessionAction('/root/privacy', { private: state.rootPrivate !== true }) } }, state.rootPrivate === true ? '改回常规对话（移除 ROOT）' : '改回隐私对话（移除 ROOT）'),
+            rootSessionId === null ? null : h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: () => { void sessionAction('/root', { sessionId: null }) } }, '取消 ROOT'))
+          : null)
+
       const body = h('div', { className: 'dsh-privacy-dialog-body' },
+        rootPanel,
         // A private bundle that is still composed in NORMAL is the one thing this
         // plugin must never do silently; say it loudly and offer the retry.
         (state.leaks?.length ?? 0) > 0
@@ -1433,14 +1479,22 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsh-privacy-section-head' }, h('span', { className: 'dsh-privacy-section-title' }, dict.credentialSection)),
           h('p', { className: 'dsh-privacy-hint' }, state.hasCredential
             ? format(dict.credentialSet, { method: platformName() })
-            : format(dict.credentialUnset, { method: platformName() })),
+            : state.native?.enrolled === true
+              ? format(dict.nativeCredentialSet, { method: state.native?.label ?? platformName() })
+              : format(dict.credentialUnset, { method: platformName() })),
           state.hasCredential
             ? h('p', { className: 'dsh-privacy-hint' }, `${dict.auditPath}: ${state.credential?.createdAt ?? ''}`)
             : null,
           h('div', { className: 'dsh-privacy-inline' },
             state.hasCredential
               ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: removeCredential }, dict.credentialRemove)
-              : h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy || !webAuthnReady(), onClick: addCredential }, format(dict.credentialAdd, { method: platformName() }))),
+              : h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy || !webAuthnReady(), onClick: addCredential }, format(dict.credentialAdd, { method: platformName() })),
+            state.native?.available === true && state.native?.enrolled !== true
+              ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: nativeEnroll }, format(dict.nativeCredentialEnable, { method: state.native?.label ?? platformName() }))
+              : null,
+            state.native?.enrolled === true
+              ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: nativeDisable }, format(dict.nativeCredentialClear, { method: state.native?.label ?? platformName() }))
+              : null),
           webAuthnReady() ? null : h('p', { className: 'dsh-privacy-hint' }, webAuthnHint(dict))),
 
         // Authenticator app: works in browsers that never expose PublicKeyCredential.
@@ -1482,12 +1536,20 @@ window.__ModuleLoader__.load({
                     section.sub(item),
                     section.kind === 'bundle' && item.self === true
                       ? h('span', { className: 'dsh-privacy-pill' }, dict.clsPublic)
-                      : h(ClassificationSelect, {
-                        dict,
-                        labels: section.labels,
-                        value: item.classification === 'private' ? 'private' : 'public',
-                        onChange: (next) => mark(section.kind, section.kind === 'bundle' ? item.name : item.id, next),
-                      }),
+                      : section.kind === 'session' && item.archived === true
+                      ? h('div', { className: 'dsh-privacy-inline' },
+                        h('span', { className: 'dsh-privacy-pill' }, `${item.classification === 'private' ? section.labels.private : section.labels.public} · 已归档，不可调整`),
+                        state.mode === 'private' && item.id !== rootSessionId ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: () => { if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm('彻底删除这个对话？删除后记录无法恢复。')) return; void sessionAction('/session/delete', { sessionId: item.id }) } }, '彻底删除') : null)
+                      : h('div', { className: 'dsh-privacy-inline' },
+                        h(ClassificationSelect, {
+                          dict,
+                          labels: section.labels,
+                          value: item.classification === 'private' ? 'private' : 'public',
+                          onChange: (next) => mark(section.kind, section.kind === 'bundle' ? item.name : item.id, next),
+                        }),
+                        section.kind === 'session' && state.mode === 'private' && item.id !== rootSessionId
+                          ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: () => { void sessionAction('/session/archive', { sessionId: item.id }) } }, '归档')
+                          : null),
                   )))
           )
         }),
@@ -1528,6 +1590,7 @@ window.__ModuleLoader__.load({
       const store = createClientStore()
       /** The session the composer is showing; the frost layer needs it and has no props. */
       let activeSessionId = ''
+      liveActiveSessionId = ''
       const ui = { open: false, target: '', listeners: new Set() }
       /** Best effort: tell the host about a client failure so it lands in the audit log. */
       const reportClientIssue = (kind, detail) => {
@@ -1641,6 +1704,7 @@ window.__ModuleLoader__.load({
         // The frost layer lives in a slot without props; this is where it learns which
         // conversation is on screen.
         activeSessionId = sessionId
+        liveActiveSessionId = sessionId
 
         const onClick = () => {
           // No state at all means the Host's route was unreachable; a disabled button
@@ -2057,7 +2121,7 @@ window.__ModuleLoader__.load({
             credentialLabel: format(dict.unlockWithCredential, { method: platformName() }),
             // No PublicKeyCredential in this browser: the host can still raise the
             // operating system's own dialog.
-            onNative: canUseCredential || snapshot.state?.native?.available !== true
+            onNative: canUseCredential || snapshot.state?.native?.available !== true || snapshot.state?.native?.enrolled !== true
               ? null
               : async () => {
                 setBusy(true)

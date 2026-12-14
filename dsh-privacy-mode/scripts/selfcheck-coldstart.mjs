@@ -20,7 +20,7 @@
  */
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign as signData } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -1156,10 +1156,12 @@ async function main() {
     assert.equal(acStore.read().rootSession, 's-pub-1')
   })
   const rootPriv = acEngine.setRootPrivate(true, { actor: 'harness' })
-  check('ROOT privacy can be changed from PRIVATE', () => {
+  check('changing ROOT back to a private conversation removes the ROOT status', () => {
     assert.equal(rootPriv.ok, true, JSON.stringify(rootPriv))
+    assert.equal(acStore.read().rootSession, null)
     assert.equal(acStore.read().privateSessions.includes('s-pub-1'), true)
   })
+  acEngine.setRoot('s-pub-1', { actor: 'harness' })
   acEngine.mark('workspace', 'ws-public', 'private')
   await acEngine.switchTo('normal')
   check('the ROOT conversation is not archived or hidden in NORMAL', () => {
@@ -1210,10 +1212,12 @@ async function main() {
   await hEngine.switchTo('private')
   const rooted = await toolDef.execute({ action: 'root' }, exec)
   const privated = await toolDef.execute({ action: 'root-private' }, exec)
-  check('in PRIVATE the tool can mark the calling conversation as ROOT', () => {
+  check('in PRIVATE the tool can mark the calling conversation as ROOT, and changing it back removes ROOT', () => {
     assert.equal(rooted.ok, true, JSON.stringify(rooted))
-    assert.equal(hStore.read().rootSession, 's-pub-1')
+    assert.equal(rooted.rootSession, 's-pub-1')
     assert.equal(privated.ok, true, JSON.stringify(privated))
+    assert.match(privated.message, /root-released/)
+    assert.equal(hStore.read().rootSession, null)
     assert.equal(hStore.read().privateSessions.includes('s-pub-1'), true)
   })
   const leaving = await toolDef.execute({ action: 'leave' }, exec)
@@ -1224,7 +1228,7 @@ async function main() {
   await settle(hEngine, 8000)
   check('the requested switch completes in the background', () => {
     assert.equal(hStore.read().mode, 'normal')
-    assert.equal(hStore.read().rootSession, 's-pub-1')
+    assert.equal(hStore.read().rootSession, null)
   })
   disposeH()
   hBox.cleanup()
@@ -1349,6 +1353,81 @@ async function main() {
   disposeR()
   rootExec.agent.session.id = ''
   rBox.cleanup()
+
+  // ---- 27. native (Windows Hello) enrolment, archive and permanent delete ----
+  {
+    const nWorld = makeWorld()
+    const nBox = workspace()
+    const nStore = new PrivacyStore({ dir: nBox.dir, defaultMode: 'normal' })
+    let prompts = 0
+    const native = {
+      platform: 'win32',
+      label: 'Windows Hello',
+      status: async () => ({ platform: 'win32', label: 'Windows Hello', available: true }),
+      verify: async () => { prompts += 1; return { ok: true } },
+    }
+    const nEngine = createEngine({ store: nStore, config: config(), services: nWorld, native })
+    await nEngine.probeNative()
+    const before = await nEngine.snapshot({ wait: true })
+    if (before.native.enrolled !== false) throw new Error('nativeEnrolled should start false')
+    const enrolled = await nEngine.finishNative({ purpose: 'enroll', actor: 'harness' })
+    const after = await nEngine.snapshot({ wait: true })
+    check('native unlock: one system verification turns it on and the state shows it', () => {
+      assert.equal(enrolled.ok, true, JSON.stringify(enrolled))
+      assert.equal(prompts, 1)
+      assert.equal(nStore.read().nativeEnrolled, true)
+      assert.equal(after.native.enrolled, true)
+    })
+    const clearedNative = nEngine.clearNativeEnrollment({ actor: 'harness' })
+    check('native unlock can be turned off again', () => {
+      assert.equal(clearedNative.ok, true)
+      assert.equal(nStore.read().nativeEnrolled, false)
+    })
+
+    await nEngine.switchTo('private')
+    nEngine.noteSessionCreated('a-parent')
+    nEngine.noteSessionCreated({ id: 'a-child', header: { parentSession: 'a-parent', origin: 'subagent' } })
+    const archived = await nEngine.archiveSession('a-child', { actor: 'harness' })
+    check('a conversation can be archived by hand in PRIVATE and keeps its classification', () => {
+      assert.equal(archived.ok, true, JSON.stringify(archived))
+      assert.equal(nWorld.archived.has('a-child'), true)
+      assert.equal(nStore.read().privateSessions.includes('a-child'), true, 'still private after archiving')
+      assert.equal(nStore.read().privateSessions.includes('a-parent'), true)
+    })
+    const adjustParent = nEngine.mark('session', 'a-parent', 'public', { actor: 'harness' })
+    const adjustChild = nEngine.mark('session', 'a-child', 'public', { actor: 'harness' })
+    const bulkArchived = nEngine.markMany([{ kind: 'session', id: 'a-child', classification: 'public' }])
+    check('an archived conversation can no longer be adjusted (neither directly nor via its group)', () => {
+      assert.equal(adjustParent.ok, false)
+      assert.equal(adjustParent.error, 'archived-session')
+      assert.equal(adjustChild.ok, false)
+      assert.equal(adjustChild.error, 'archived-session')
+      assert.equal(bulkArchived.ok, false)
+      assert.equal(nStore.read().privateSessions.includes('a-child'), true)
+    })
+    const deleteLive = await nEngine.deleteSession('a-parent', { actor: 'harness' })
+    check('an unarchived conversation cannot be permanently deleted', () => {
+      assert.equal(deleteLive.ok, false)
+      assert.equal(deleteLive.error, 'archive-first')
+    })
+    const oldHome = process.env.DSH_HOME
+    process.env.DSH_HOME = nBox.dir
+    const stored = path.join(nBox.dir, 'sessions', '--encoded--', 'a-child')
+    mkdirSync(stored, { recursive: true })
+    writeFileSync(path.join(stored, 'session.v3.jsonl.zstd'), 'x')
+    const deleted = await nEngine.deleteSession('a-child', { actor: 'harness' })
+    if (oldHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = oldHome
+    check('an archived conversation can be permanently deleted in PRIVATE', () => {
+      assert.equal(deleted.ok, true, JSON.stringify(deleted))
+      assert.equal(existsSync(stored), false, 'session storage remains')
+      const st = nStore.read()
+      assert.equal(st.privateSessions.includes('a-child'), false)
+      assert.equal(st.publicSessions.includes('a-child'), false)
+      assert.equal(nStore.read().mode, 'private', 'still private after the delete')
+    })
+    nBox.cleanup()
+  }
 
   // ---- report ----------------------------------------------------------------
   for (const result of results) {

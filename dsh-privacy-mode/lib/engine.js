@@ -16,6 +16,9 @@
  * services, so the same engine runs against real services in the Host and against
  * fakes in the cold-start harness (`scripts/selfcheck-coldstart.mjs`).
  */
+import { existsSync, readdirSync, rmSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { hashPin, verifyPin } from './store.js'
 import { generateSecret, otpauthUri, verifyTotp } from './totp.js'
 import { createChallenge, verifyAssertion, verifyRegistration } from './webauthn.js'
@@ -547,12 +550,22 @@ export function createEngine({ store, config, services, log = () => {}, native =
       if (batch.length > 0) {
         try {
           const snapshots = await query.readTitleSnapshots(batch)
-          for (const snapshot of snapshots ?? []) {
-            const id = snapshot?.sessionId ?? snapshot?.id
-            const title = snapshot?.title?.title ?? snapshot?.title ?? snapshot?.value?.title
-            if (typeof id === 'string') {
-              titleCache.set(id, { at: Date.now(), title: typeof title === 'string' ? title : '' })
+          for (const result of snapshots ?? []) {
+            if (result === null || typeof result !== 'object') continue
+            const id = result.sessionId ?? result?.value?.session?.id ?? result?.id
+            if (typeof id !== 'string') continue
+            if (result.status === 'rejected') {
+              titleCache.set(id, { at: Date.now(), title: '' })
+              continue
             }
+            const value = result.value ?? result
+            const raw = value?.title
+            const title = typeof raw === 'string'
+              ? raw
+              : typeof raw?.title === 'string'
+                ? raw.title
+                : typeof value?.session?.title === 'string' ? value.session.title : ''
+            titleCache.set(id, { at: Date.now(), title })
           }
         } catch (error) {
           log(`session titles unavailable: ${messageOf(error)}`)
@@ -583,7 +596,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
       const root = groupRootOf(entry.id)
       return {
         ...entry,
-        title: titles.get(entry.id) ?? entry.id,
+        title: titles.get(entry.id) ?? `未命名对话 ${String(entry.id).slice(-8)}`,
         archived: archived.has(entry.id),
         parentSession: typeof parent === 'string' ? parent : '',
         origin: sessionParents.get(entry.id)?.origin ?? '',
@@ -593,6 +606,13 @@ export function createEngine({ store, config, services, log = () => {}, native =
         inRootGroup: rootGroup.has(entry.id),
       }
     })
+  }
+
+  /** Was this conversation archived (by the mode switch or by the user's own archive action)? */
+  function isSessionArchived(sessionId) {
+    try { if (archivedByRegistry().includes(sessionId)) return true } catch { /* registry optional */ }
+    const current = state()
+    return (current.archived ?? []).some((record) => record.sessionId === sessionId)
   }
 
   function classify(privateList, publicList, id) {
@@ -824,7 +844,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
       /** A conversation asked for the verification dialog; the browser opens it once per id. */
       unlockRequest: current.unlockRequest !== null && current.unlockRequest !== undefined ? current.unlockRequest.id : '',
       /** Whether the host can raise the system dialog without the browser. */
-      native: nativeCache,
+      native: { ...nativeCache, enrolled: current.nativeEnrolled === true },
       credential: publicCredential(current.credential),
       /** The classification page is only reachable — and only accepted — in PRIVATE. */
       settingsEditable: current.mode === 'private',
@@ -1341,6 +1361,11 @@ export function createEngine({ store, config, services, log = () => {}, native =
     if (kind === 'session' && current.rootSession && group.includes(current.rootSession) && current.mode !== 'private') {
       return { ok: false, error: 'private-mode-required' }
     }
+    // An archived conversation keeps the mode it had when it was archived, and is no
+    // longer adjustable (neither alone nor through its group).
+    if (kind === 'session' && group.some((target) => isSessionArchived(target))) {
+      return { ok: false, error: 'archived-session' }
+    }
     const [privateKey, publicKey] = pair
     let priv = current[privateKey]
     let pub = current[publicKey]
@@ -1352,9 +1377,13 @@ export function createEngine({ store, config, services, log = () => {}, native =
       if (classification === 'private') priv = push(priv, target)
       else pub = push(pub, target)
     }
-    store.write({ ...current, [privateKey]: priv, [publicKey]: pub })
-    audit(actor, origin, 'mark', { kind, id, classification, ...(group.length > 1 ? { group } : {}) })
-    return { ok: true, ...(group.length > 1 ? { group } : {}) }
+    // Changing ROOT back to an ordinary private or regular conversation removes its
+    // ROOT status: it is just a conversation of that class afterwards.
+    const releasesRoot = kind === 'session' && typeof current.rootSession === 'string' && current.rootSession !== '' && group.includes(current.rootSession)
+    store.write({ ...current, [privateKey]: priv, [publicKey]: pub, ...(releasesRoot ? { rootSession: null } : {}) })
+    audit(actor, origin, 'mark', { kind, id, classification, ...(group.length > 1 ? { group } : {}), ...(releasesRoot ? { releasedRoot: current.rootSession } : {}) })
+    if (releasesRoot) audit(actor, origin, 'root-released', { root: current.rootSession, classification })
+    return { ok: true, ...(group.length > 1 ? { group } : {}), ...(releasesRoot ? { releasedRoot: current.rootSession } : {}) }
   }
 
   /**
@@ -1616,12 +1645,93 @@ export function createEngine({ store, config, services, log = () => {}, native =
     return nativeCache
   }
 
+  /** Switch the platform-authenticator unlock off again. */
+  function clearNativeEnrollment({ actor = 'ui', origin = '' } = {}) {
+    const current = state()
+    if (current.nativeEnrolled !== true) return { ok: true, unchanged: true }
+    store.write({ ...current, nativeEnrolled: false })
+    audit(actor, origin, 'native-cleared', {})
+    return { ok: true }
+  }
+
+  /** PRIVATE only: archive a conversation by hand. Its classification is left as it was. */
+  async function archiveSession(sessionId, { actor = 'ui', origin = '' } = {}) {
+    const current = state()
+    if (current.mode !== 'private') return { ok: false, error: 'private-mode-required' }
+    if (typeof sessionId !== 'string' || sessionId === '') return { ok: false, error: 'missing-id' }
+    if (sessionId === current.rootSession) return { ok: false, error: 'root-protected' }
+    const registry = services.workspaceRegistry
+    if (registry === undefined || typeof registry.archiveSession !== 'function') return { ok: false, error: 'unavailable' }
+    try {
+      try {
+        await registry.archiveSession(sessionId)
+      } catch (error) {
+        await registry.archiveSession(sessionId, { stopActivity: true })
+      }
+    } catch (error) {
+      return { ok: false, error: `archive-failed: ${messageOf(error)}` }
+    }
+    audit(actor, origin, 'session-archived', { sessionId })
+    return { ok: true, sessionId, archived: true }
+  }
+
+  /**
+   * PRIVATE only, archived conversations only: delete one conversation for good.
+   * DSH 0.3.0 has no public session-delete API, so this removes the session's stored log
+   * directory under <DSH_HOME>/sessions, detaches it from its workspace record, and
+   * forgets it in the privacy state. ROOT cannot be deleted.
+   */
+  async function deleteSession(sessionId, { actor = 'ui', origin = '' } = {}) {
+    const current = state()
+    if (current.mode !== 'private') return { ok: false, error: 'private-mode-required' }
+    if (typeof sessionId !== 'string' || sessionId === '') return { ok: false, error: 'missing-id' }
+    if (sessionId === current.rootSession) return { ok: false, error: 'root-protected' }
+    if (!isSessionArchived(sessionId)) return { ok: false, error: 'archive-first' }
+    const registry = services.workspaceRegistry
+    const removed = []
+    try {
+      const workspaces = registry !== undefined && typeof registry.list === 'function' ? registry.list() : []
+      for (const workspace of workspaces) {
+        if (!Array.isArray(workspace.sessionIds) || !workspace.sessionIds.includes(sessionId)) continue
+        const entity = typeof registry.get === 'function' ? registry.get(workspace.id) : undefined
+        if (entity !== undefined && typeof entity.detachSession === 'function') await entity.detachSession(sessionId)
+      }
+    } catch (error) {
+      log(`detach during delete failed: ${messageOf(error)}`)
+    }
+    const home = process.env.DSH_HOME !== undefined && process.env.DSH_HOME !== '' ? process.env.DSH_HOME : path.join(os.homedir(), '.dsh')
+    const sessionsRoot = path.join(home, 'sessions')
+    try {
+      if (existsSync(sessionsRoot)) {
+        for (const group of readdirSync(sessionsRoot, { withFileTypes: true })) {
+          if (!group.isDirectory()) continue
+          const candidate = path.join(sessionsRoot, group.name, sessionId)
+          if (existsSync(candidate)) {
+            rmSync(candidate, { recursive: true, force: true })
+            removed.push(candidate)
+          }
+        }
+      }
+    } catch (error) {
+      return { ok: false, error: `delete-failed: ${messageOf(error)}` }
+    }
+    if (removed.length === 0) return { ok: false, error: 'nothing-on-disk' }
+    const after = state()
+    const next = { ...after }
+    for (const key of ['privateSessions', 'publicSessions']) next[key] = after[key].filter((id) => id !== sessionId)
+    next.archived = (after.archived ?? []).filter((record) => record.sessionId !== sessionId)
+    store.write(next)
+    audit(actor, origin, 'session-deleted', { sessionId, removed: removed.length })
+    return { ok: true, sessionId, deleted: true }
+  }
+
   /** Raise the system dialog and act on the verdict, like the other unlock paths. */
   async function finishNative({ purpose = 'unlock', sessionId, actor = 'ui', origin = '' } = {}) {
     if (native === null || typeof native.verify !== 'function') return { ok: false, error: 'native-unavailable' }
     const message = purpose === 'recover'
       ? 'DSH 隐私模式：找回密码'
-      : purpose === 'verify' ? 'DSH 隐私模式：验证系统凭据' : 'DSH 隐私模式：进入隐私模式'
+      : purpose === 'enroll' ? 'DSH 隐私模式：开启系统解锁（Windows Hello / 指纹 / 安全密钥）'
+        : purpose === 'verify' ? 'DSH 隐私模式：验证系统凭据' : 'DSH 隐私模式：进入隐私模式'
     let verdict
     try {
       verdict = await native.verify(message)
@@ -1633,6 +1743,13 @@ export function createEngine({ store, config, services, log = () => {}, native =
       const reason = String(verdict?.reason ?? 'unknown')
       audit(actor, origin, 'native-rejected', { reason, purpose })
       return { ok: false, error: `native-${reason}` }
+    }
+    if (purpose === 'enroll') {
+      // One system verification turns the platform authenticator on: from now on it can
+      // be used (alongside the password) to enter PRIVATE mode.
+      store.write({ ...state(), nativeEnrolled: true })
+      audit(actor, origin, 'native-enrolled', { label: nativeCache.label })
+      return { ok: true, enrolled: true }
     }
     if (purpose === 'verify') {
       audit(actor, origin, 'native-verified', {})
@@ -1681,6 +1798,9 @@ export function createEngine({ store, config, services, log = () => {}, native =
       const [privateKey, publicKey] = pair
       const targets = item.kind === 'session' ? groupMembersOf(id) : [id]
       if (item.kind === 'session' && next.rootSession && targets.includes(next.rootSession) && next.mode !== 'private') continue
+      if (item.kind === 'session' && targets.some((target) => isSessionArchived(target))) continue
+      // ROOT changed back to private or public through a bulk action loses its ROOT status too.
+      if (item.kind === 'session' && next.rootSession && targets.includes(next.rootSession)) next.rootSession = null
       for (const target of targets) {
         next[privateKey] = without(next[privateKey], target)
         next[publicKey] = without(next[publicKey], target)
@@ -1937,6 +2057,9 @@ export function createEngine({ store, config, services, log = () => {}, native =
     noteClientError,
     requestUnlock,
     clearUnlockRequest,
+    clearNativeEnrollment,
+    archiveSession,
+    deleteSession,
     isRootSession,
     setChildMode,
     absorbNew,

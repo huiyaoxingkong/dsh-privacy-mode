@@ -263,6 +263,35 @@ export function registerRoutes(ctx, { engine, log }) {
           const body = await readBody(req)
           return send(res, 200, engine.clearUnlockRequest({ id: body?.id, actor: caller.actor, origin: caller.origin }))
         }
+        if (route === `${ROUTE_PREFIX}/root` && req.method === 'POST') {
+          const body = await readBody(req)
+          const result = engine.setRoot(body.sessionId ?? null, { actor: caller.actor, origin: caller.origin })
+          return send(res, result.ok ? 200 : 409, result)
+        }
+        if (route === `${ROUTE_PREFIX}/root/privacy` && req.method === 'POST') {
+          const body = await readBody(req)
+          const result = engine.setRootPrivate(body.private === true, { actor: caller.actor, origin: caller.origin })
+          return send(res, result.ok ? 200 : 409, result)
+        }
+        if (route === `${ROUTE_PREFIX}/native/enroll` && req.method === 'POST') {
+          // One system dialog turn the platform authenticator on; it can then be used
+          // alongside the password to enter PRIVATE.
+          const result = await engine.finishNative({ purpose: 'enroll', actor: caller.actor, origin: caller.origin })
+          return send(res, result.ok ? 200 : 409, result)
+        }
+        if (route === `${ROUTE_PREFIX}/native/clear` && req.method === 'POST') {
+          return send(res, 200, engine.clearNativeEnrollment({ actor: caller.actor, origin: caller.origin }))
+        }
+        if (route === `${ROUTE_PREFIX}/session/archive` && req.method === 'POST') {
+          const body = await readBody(req)
+          const result = await engine.archiveSession(body.sessionId, { actor: caller.actor, origin: caller.origin })
+          return send(res, result.ok ? 200 : 409, result)
+        }
+        if (route === `${ROUTE_PREFIX}/session/delete` && req.method === 'POST') {
+          const body = await readBody(req)
+          const result = await engine.deleteSession(body.sessionId, { actor: caller.actor, origin: caller.origin })
+          return send(res, result.ok ? 200 : 409, result)
+        }
         return send(res, 404, { error: 'not found' })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)

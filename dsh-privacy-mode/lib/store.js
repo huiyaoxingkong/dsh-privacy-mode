@@ -54,6 +54,8 @@ export function emptyState(defaultMode = 'normal') {
     vault: [],
     // The ROOT development conversation: never hidden in NORMAL; its classification changes in PRIVATE only.
     rootSession: null,
+    // Platform authenticator (Windows Hello / Touch ID) enrolled through one system dialog.
+    nativeEnrolled: false,
     // Pending request from a conversation to open the verification dialog (never a switch).
     unlockRequest: null,
     privateBundles: [],
@@ -148,6 +150,7 @@ export function normalizeState(raw, defaultMode = 'normal') {
     } : null,
     vault: asVault(raw.vault),
     rootSession: typeof raw.rootSession === 'string' && raw.rootSession !== '' ? raw.rootSession : null,
+    nativeEnrolled: raw.nativeEnrolled === true,
     unlockRequest: raw.unlockRequest !== null && typeof raw.unlockRequest === 'object' && typeof raw.unlockRequest.id === 'string' ? { id: raw.unlockRequest.id, at: Number(raw.unlockRequest.at) || 0, sessionId: typeof raw.unlockRequest.sessionId === 'string' ? raw.unlockRequest.sessionId : '' } : null,
     privateBundles: asStringList(raw.privateBundles),
     publicBundles: asStringList(raw.publicBundles),
