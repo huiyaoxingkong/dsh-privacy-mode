@@ -7,7 +7,8 @@
   from the boot path failed. It now uses the HMR service's own `AsyncLocalStorage.exit`, the same
   escape the service uses for its watchers.
 - The job watchdog restarts its clock on every reported step (`lastProgressAt`), because a
-  `pnpm remove`/`pnpm add` of one bundle takes about ten seconds and a switch moves two.
+  `pnpm remove`/`pnpm add` of one bundle takes about ten seconds and a switch moves two; the
+  default window is 90 s so one slow `pnpm add` is never mistaken for a hung job.
 - Failed plugin-manager changes report the underlying diagnostic and pnpm output instead of just
   `failed`.
 - Checks: 71 engine cases.

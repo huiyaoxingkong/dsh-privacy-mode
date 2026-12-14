@@ -122,7 +122,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
    * reason to refuse. A vault install/remove runs pnpm and can take ten seconds per
    * bundle, so the clock restarts on every step the engine reports through `noteProgress`.
    */
-  const STALE_JOB_MS = Number.isFinite(config.staleJobMs) && config.staleJobMs > 0 ? config.staleJobMs : 30_000
+  const STALE_JOB_MS = Number.isFinite(config.staleJobMs) && config.staleJobMs > 0 ? config.staleJobMs : 90_000
 
   function jobStale(record) {
     return record !== null && record.status === 'running' && Date.now() - (record.lastProgressAt ?? record.startedAt) > STALE_JOB_MS
