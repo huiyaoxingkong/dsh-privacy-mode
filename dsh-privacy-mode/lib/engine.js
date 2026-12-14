@@ -307,6 +307,13 @@ export function createEngine({ store, config, services, log = () => {}, native =
     }
   }
 
+  /** A failure the browser half caught (render error, dead listener); recorded, never fatal. */
+  function noteClientError({ message, actor = 'ui', origin = '' } = {}) {
+    const text = String(message ?? '').slice(0, 1800)
+    if (text !== '') audit(actor, origin, 'client-error', { message: text })
+    return { ok: true }
+  }
+
   /** Subscribe to mode changes; the listener runs once with the current mode. */
   function subscribeMode(listener) {
     modeListeners.add(listener)
@@ -649,9 +656,10 @@ export function createEngine({ store, config, services, log = () => {}, native =
         let bundles = await bundleSnapshot({ fresh: true })
         timings.push({ step: 'listBundles', ms: Date.now() - listingAt })
 
-        // PRIVATE: bring back what NORMAL uninstalled. A bundle that is already
-        // installed again only drops out of the vault.
-        if (next.mode === 'private' && next.vault.length > 0 && typeof manager.installBundle === 'function') {
+        // Bring back anything an earlier version's vault policy uninstalled. Under the
+        // current policy private bundles stay installed and are only switched off, so
+        // this normally runs once, after an upgrade, and in either mode.
+        if ((next.vault.length > 0) && typeof manager.installBundle === 'function') {
           const restored = []
           for (const item of next.vault) {
             if (cancelRequested) throw new Error('superseded by a newer request')
@@ -718,10 +726,10 @@ export function createEngine({ store, config, services, log = () => {}, native =
           }
         }
 
-        // NORMAL: a disabled bundle is still installed, and DSH 0.3.0 keeps listing it
-        // in the Plugins page and in @-mentions. To be truly absent, uninstall it into
-        // the vault; PRIVATE reinstalls from the recorded spec.
-        if (next.mode === 'normal' && typeof manager.removeBundle === 'function') {
+        // Uninstalling in NORMAL is opt-in only. The default is to keep a private bundle
+        // installed and switched off: it stays in the Plugins list, greyed, and never
+        // reaches the profile's composition.
+        if (config.vaultPrivateBundles === true && next.mode === 'normal' && typeof manager.removeBundle === 'function') {
           let removedAny = false
           for (const bundle of bundles) {
             if (!next.privateBundles.includes(bundle.name)) continue
@@ -1629,6 +1637,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
     bootstrap,
     diagnostics,
     invalidateBundles,
+    noteClientError,
     auditTail: (limit) => store.auditTail(limit),
     auditPath: store.auditPath,
     statePath: store.statePath,

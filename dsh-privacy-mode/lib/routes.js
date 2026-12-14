@@ -253,6 +253,12 @@ export function registerRoutes(ctx, { engine, log }) {
           })
           return send(res, accepted.ok ? 202 : 409, accepted)
         }
+        if (route === `${ROUTE_PREFIX}/client-error` && req.method === 'POST') {
+          // The browser half reports a render/listener failure here so it lands in the
+          // audit instead of vanishing with the console.
+          const body = await readBody(req)
+          return send(res, 200, engine.noteClientError({ message: body.message, actor: caller.actor, origin: caller.origin }))
+        }
         return send(res, 404, { error: 'not found' })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)

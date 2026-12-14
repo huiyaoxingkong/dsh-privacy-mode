@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0 — 2026-12-14
+
+- **Policy change: private bundles stay installed.** NORMAL switches a private bundle off and
+  leaves it in the Plugins list (greyed); it is no longer uninstalled. Uninstalling is opt-in with
+  `vaultPrivateBundles: true`. A vault left by 0.7.0 is drained on the next reconcile — the bundle
+  is reinstalled from its recorded spec and then switched off, in either mode.
+- **The dialog layer heals itself.** A render error in a slot entry could make the host drop the
+  entry for good: the shield and chip then wrote to a store nobody rendered, and the only way in
+  was reloading the page. The overlay is now wrapped in an error boundary that retries on the next
+  ui change, `setUi` isolates listener failures, and a caught error is posted to
+  `POST /.dsh-privacy-mode/client-error` and recorded as a `client-error` audit line.
+- Checks: 72 engine cases.
+
 ## 0.7.1 — 2026-12-14
 
 - Boot reconcile runs outside the HMR transaction context it inherited from `apply`: the plugin

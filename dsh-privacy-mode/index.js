@@ -35,6 +35,7 @@ function normalizeConfig(raw) {
     keepPrivateAcrossRestart: config.keepPrivateAcrossRestart === true,
     hideWorkspaceRows: config.hideWorkspaceRows !== false,
     adoptDefaultPreset: config.adoptDefaultPreset === true,
+    vaultPrivateBundles: config.vaultPrivateBundles === true,
     basePreset: typeof config.basePreset === 'string' ? config.basePreset : 'standard',
     dataDir: typeof config.dataDir === 'string' && config.dataDir !== '' ? config.dataDir : defaultDataDir(),
     presets: {

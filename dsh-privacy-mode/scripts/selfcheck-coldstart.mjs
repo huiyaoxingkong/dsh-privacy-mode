@@ -990,20 +990,15 @@ async function main() {
   })
   busyBox.cleanup()
 
-  // ---- 19. NORMAL uninstalls private bundles; PRIVATE puts them back --------
-  // DSH 0.3.0 keeps a disabled bundle installed and lists it in the Plugins page and
-  // in @-mentions. Disabling is therefore not enough for "absent": uninstall it into
-  // the vault and reinstall it from the recorded spec on the way back in.
+  // ---- 19. private bundles stay installed and switched off --------------------
+  // The policy: NORMAL disables a private bundle instead of uninstalling it — it stays
+  // in the Plugins list, greyed, and never reaches the composition. A vault left by an
+  // older install is drained on the next reconcile in either mode.
   const vaultWorld = makeWorld()
   const vaultBox = workspace()
   const vaultStore = new PrivacyStore({ dir: vaultBox.dir, defaultMode: 'normal' })
   const vaultPm = vaultWorld.pluginManager
-  Object.assign(vaultWorld.bundles.get('beta-plugin'), { removable: true, source: 'beta-plugin@^1.0.0' })
   const installedSpecs = []
-  vaultPm.removeBundle = async (name) => {
-    vaultWorld.bundles.delete(name)
-    return { changed: true, application: 'applied' }
-  }
   vaultPm.installBundle = async (spec) => {
     installedSpecs.push(spec)
     vaultWorld.bundles.set('beta-plugin', { name: 'beta-plugin', version: '1.0.0', enabled: true, installed: true, removable: true, source: 'beta-plugin@^1.0.0', rows: [{}] })
@@ -1012,33 +1007,54 @@ async function main() {
   const vaultEngine = createEngine({ store: vaultStore, config: config(), services: vaultWorld })
   vaultEngine.mark('bundle', 'beta-plugin', 'private')
   const outReport = await vaultEngine.reconcile({ reason: 'manual' })
-  check('NORMAL uninstalls a private bundle instead of only disabling it', () => {
-    assert.deepEqual(outReport.uninstalled, ['beta-plugin'], JSON.stringify(outReport))
-    assert.equal(vaultWorld.bundles.has('beta-plugin'), false, 'the bundle is still installed')
-    assert.equal(vaultWorld.archived.has('s-pub-1'), false)
-    const vault = vaultStore.read().vault
-    assert.equal(vault.length, 1)
-    assert.equal(vault[0].name, 'beta-plugin')
-    assert.equal(vault[0].spec, 'beta-plugin@1.0.0')
+  check('NORMAL disables a private bundle but keeps it installed', () => {
+    assert.deepEqual(outReport.problems, [], JSON.stringify(outReport.problems))
+    assert.equal(outReport.uninstalled, undefined, 'the default policy must not uninstall')
+    assert.equal(vaultWorld.bundles.get('beta-plugin')?.enabled, false)
+    assert.equal(vaultWorld.bundles.get('beta-plugin')?.installed, true)
+    assert.deepEqual(vaultStore.read().vault, [])
   })
   const back = vaultEngine.requestSwitch('private')
   assert.equal(back.accepted, true, JSON.stringify(back))
   await settle(vaultEngine, 8000)
-  check('PRIVATE reinstalls the vaulted bundle from its recorded spec', () => {
+  check('PRIVATE switches the same bundle back on', () => {
     assert.equal(vaultStore.read().mode, 'private')
-    assert.deepEqual(installedSpecs, ['beta-plugin@1.0.0'])
     assert.equal(vaultWorld.bundles.get('beta-plugin')?.enabled, true)
-    assert.deepEqual(vaultStore.read().vault, [])
+    assert.deepEqual(installedSpecs, [], 'nothing had to be reinstalled')
   })
   const leaveAgain = vaultEngine.requestSwitch('normal')
   assert.equal(leaveAgain.accepted, true, JSON.stringify(leaveAgain))
   await settle(vaultEngine, 8000)
-  check('leaving again uninstalls it once more', () => {
+  check('leaving again only switches it off', () => {
     assert.equal(vaultStore.read().mode, 'normal')
-    assert.equal(vaultWorld.bundles.has('beta-plugin'), false)
-    assert.deepEqual(vaultStore.read().vault.map((item) => item.name), ['beta-plugin'])
+    assert.equal(vaultWorld.bundles.get('beta-plugin')?.enabled, false)
+    assert.equal(vaultWorld.bundles.get('beta-plugin')?.installed, true)
   })
   vaultBox.cleanup()
+
+  // A vault written by 0.7.0 (bundle already uninstalled): NORMAL puts it back, then
+  // disables it.
+  const drainWorld = makeWorld()
+  drainWorld.bundles.delete('beta-plugin')
+  const drainBox = workspace()
+  const drainStore = new PrivacyStore({ dir: drainBox.dir, defaultMode: 'normal' })
+  drainStore.write({ ...drainStore.read(), privateBundles: ['beta-plugin'], vault: [{ name: 'beta-plugin', spec: 'beta-plugin@1.0.0', version: '1.0.0', removedAt: new Date().toISOString() }] })
+  const drainSpecs = []
+  drainWorld.pluginManager.installBundle = async (spec) => {
+    drainSpecs.push(spec)
+    drainWorld.bundles.set('beta-plugin', { name: 'beta-plugin', version: '1.0.0', enabled: true, installed: true, removable: true, source: 'beta-plugin@^1.0.0', rows: [{}] })
+    return { changed: true, application: 'applied' }
+  }
+  const drainEngine = createEngine({ store: drainStore, config: config(), services: drainWorld })
+  const drainReport = await drainEngine.reconcile({ reason: 'manual' })
+  check('a vault from the old policy is drained and the bundle disabled in NORMAL', () => {
+    assert.deepEqual(drainReport.problems, [], JSON.stringify(drainReport.problems))
+    assert.deepEqual(drainSpecs, ['beta-plugin@1.0.0'])
+    assert.equal(drainWorld.bundles.get('beta-plugin')?.installed, true)
+    assert.equal(drainWorld.bundles.get('beta-plugin')?.enabled, false, 'it must come back switched off')
+    assert.deepEqual(drainStore.read().vault, [])
+  })
+  drainBox.cleanup()
 
   // ---- 20. a slow step is not mistaken for a hung job ------------------------
   // pnpm remove/install can take ~10 s per bundle. The watchdog clock restarts on

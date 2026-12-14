@@ -1546,9 +1546,29 @@ window.__ModuleLoader__.load({
       /** The session the composer is showing; the frost layer needs it and has no props. */
       let activeSessionId = ''
       const ui = { open: false, target: '', listeners: new Set() }
+      /** Best effort: tell the host about a client failure so it lands in the audit log. */
+      const reportClientIssue = (kind, detail) => {
+        try {
+          const message = `${kind}: ${String(detail ?? '')}`.slice(0, 1800)
+          void fetch(`${ROUTE}/client-error`, {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ message }),
+          }).catch(() => {})
+        } catch {
+          // Reporting must never become the failure.
+        }
+      }
       const setUi = (next) => {
         Object.assign(ui, next)
-        for (const listener of [...ui.listeners]) listener()
+        for (const listener of [...ui.listeners]) {
+          try {
+            listener()
+          } catch (error) {
+            reportClientIssue('listener', error?.stack ?? String(error))
+          }
+        }
       }
       const uiSnapshot = () => ({ open: ui.open, target: ui.target })
       const subscribeUi = (listener) => {
@@ -1846,12 +1866,42 @@ window.__ModuleLoader__.load({
         }
       }, 'privacy-mode: grouped sidebar')
 
+      /**
+       * A render error inside a slot entry can make the host drop that entry for good —
+       * after which every click on the shield updates a store nobody renders. Catch it
+       * here instead, report it to the host audit, and retry on the next ui change.
+       */
+      let OverlayBoundary = null
+      if (typeof React.Component === 'function') {
+        OverlayBoundary = class PrivacyBoundary extends React.Component {
+          constructor(props) {
+            super(props)
+            this.state = { failed: false }
+            this.retry = () => { if (this.state.failed) this.setState({ failed: false }) }
+          }
+          static getDerivedStateFromError() { return { failed: true } }
+          componentDidCatch(error, info) {
+            reportClientIssue('render', `${error?.stack ?? error}\n${info?.componentStack ?? ''}`)
+          }
+          componentDidMount() { ui.listeners.add(this.retry) }
+          componentWillUnmount() { ui.listeners.delete(this.retry) }
+          render() { return this.state.failed ? null : this.props.children }
+        }
+      }
+      function PrivacyOverlay() {
+        return OverlayBoundary === null
+          ? h(PrivacyOverlayBody, null)
+          : h(OverlayBoundary, null, h(PrivacyOverlayBody, null))
+      }
+
       // Overlay host for the PIN prompt and the management dialog.
       ctx.slots.inject('shell.overlay', () => ctx.slots.register({
         name: 'shell.overlay',
         id: 'dsh-privacy-mode-overlay',
         order: 60,
-      }, function PrivacyOverlay() {
+      }, PrivacyOverlay))
+
+      function PrivacyOverlayBody() {
         const dict = useLocale(ctx)
         const view = useUi()
         const snapshot = useSnapshot(store)
@@ -2127,7 +2177,7 @@ window.__ModuleLoader__.load({
             target: snapshot.state?.hasPin === true || snapshot.state?.hasCredential === true ? 'pin' : 'setup',
           }),
         }))
-      }))
+      }
     }
 
     return {
