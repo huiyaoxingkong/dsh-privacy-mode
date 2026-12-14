@@ -2,11 +2,8 @@
 
 ## 0.8.2 — 2026-12-14
 
-- Version-only release; behaviour is 0.8.1.
-- Wording: the private plugins themselves (the bundles marked private, e.g. the pixiv ones) are not
-  hidden or uninstalled. In NORMAL they stay installed with their switch off and never reach the
-  composition; the switch is only turned on inside PRIVATE. The privacy-mode plugin itself is an
-  ordinary installed plugin and is never hidden.
+- Version-only release; behaviour and code are 0.8.1. The privacy-mode plugin itself
+  (`dsh-privacy-mode`) stays an ordinary installed plugin and is never hidden by the mode.
 
 ## 0.8.1 — 2026-12-14
 
