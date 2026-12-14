@@ -56,6 +56,8 @@ export function emptyState(defaultMode = 'normal') {
     rootSession: null,
     // Platform authenticator (Windows Hello / Touch ID) enrolled through one system dialog.
     nativeEnrolled: false,
+    // Developer mode (ROOT controls visible). This machine defaults to on; can be closed in the manager.
+    developerMode: true,
     // Pending request from a conversation to open the verification dialog (never a switch).
     unlockRequest: null,
     privateBundles: [],
@@ -151,6 +153,7 @@ export function normalizeState(raw, defaultMode = 'normal') {
     vault: asVault(raw.vault),
     rootSession: typeof raw.rootSession === 'string' && raw.rootSession !== '' ? raw.rootSession : null,
     nativeEnrolled: raw.nativeEnrolled === true,
+    developerMode: raw.developerMode !== false,
     unlockRequest: raw.unlockRequest !== null && typeof raw.unlockRequest === 'object' && typeof raw.unlockRequest.id === 'string' ? { id: raw.unlockRequest.id, at: Number(raw.unlockRequest.at) || 0, sessionId: typeof raw.unlockRequest.sessionId === 'string' ? raw.unlockRequest.sessionId : '' } : null,
     privateBundles: asStringList(raw.privateBundles),
     publicBundles: asStringList(raw.publicBundles),

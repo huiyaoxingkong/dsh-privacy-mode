@@ -292,6 +292,11 @@ export function registerRoutes(ctx, { engine, log }) {
           const result = await engine.deleteSession(body.sessionId, { actor: caller.actor, origin: caller.origin })
           return send(res, result.ok ? 200 : 409, result)
         }
+        if (route === `${ROUTE_PREFIX}/developer` && req.method === 'POST') {
+          const body = await readBody(req)
+          const result = engine.setDeveloperMode(body.enabled === true, { actor: caller.actor, origin: caller.origin })
+          return send(res, result.ok ? 200 : 409, result)
+        }
         return send(res, 404, { error: 'not found' })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)

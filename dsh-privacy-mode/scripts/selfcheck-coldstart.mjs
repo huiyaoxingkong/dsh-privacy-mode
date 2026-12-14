@@ -1442,6 +1442,36 @@ async function main() {
     nBox.cleanup()
   }
 
+  // ---- 29. developer mode: on by default, toggled from PRIVATE, hides ROOT when off ----
+  {
+    const dvWorld = makeWorld()
+    const dvBox = workspace()
+    const dvStore = new PrivacyStore({ dir: dvBox.dir, defaultMode: 'normal' })
+    const dvEngine = createEngine({ store: dvStore, config: config(), services: dvWorld })
+    const dvSnap = await dvEngine.snapshot({ wait: true })
+    const dvOffNormal = dvEngine.setDeveloperMode(false, { actor: 'harness' })
+    if (dvSnap.developerMode !== true) throw new Error('developer mode should default on')
+    if (dvOffNormal.ok !== false) throw new Error('developer mode cannot change in NORMAL')
+    dvStore.write({ ...dvStore.read(), mode: 'private' })
+    const dvOff = dvEngine.setDeveloperMode(false, { actor: 'harness' })
+    const rootWhenOff = dvEngine.setRoot('s-pub-1', { actor: 'harness' })
+    const snapOff = await dvEngine.snapshot({ wait: true })
+    check('developer mode defaults on, turns off only in PRIVATE, and ROOT cannot be set while off', () => {
+      assert.equal(dvOff.ok, true, JSON.stringify(dvOff))
+      assert.equal(dvStore.read().developerMode, false)
+      assert.equal(rootWhenOff.ok, false)
+      assert.equal(rootWhenOff.error, 'developer-mode-required')
+      assert.equal(snapOff.developerMode, false)
+    })
+    dvStore.write({ ...dvStore.read(), mode: 'private', developerMode: true })
+    check('developer mode can be turned on again and ROOT is accepted', () => {
+      assert.equal(dvEngine.setDeveloperMode(true, { actor: 'harness' }).ok, true)
+      assert.equal(dvStore.read().developerMode, true)
+      assert.equal(dvEngine.setRoot('s-pub-1', { actor: 'harness' }).ok, true)
+    })
+    dvBox.cleanup()
+  }
+
   // ---- report ----------------------------------------------------------------
   for (const result of results) {
     console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.ok ? '' : `\n      ${result.error}`}`)

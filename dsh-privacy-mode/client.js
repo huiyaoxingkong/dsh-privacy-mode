@@ -1359,7 +1359,7 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'dsh-privacy dsh-privacy-dialog', 'data-testid': 'privacy-manager-locked' },
           h('style', null, CSS),
           h('div', { className: 'dsh-privacy-dialog-head' },
-            h('h2', { className: 'dsh-privacy-dialog-title' }, dict.title),
+            h('h2', { className: 'dsh-privacy-dialog-title', onClick: onTitleClick, title: '连续点击 5 次开启开发者模式（仅隐私模式）' }, dict.title),
             onClose === undefined ? null : h('button', { type: 'button', className: 'dsh-privacy-button', onClick: onClose }, dict.close)),
           h('p', { className: 'dsh-privacy-hint' }, dict.settingsLocked),
           h('div', { className: 'dsh-privacy-inline' },
@@ -1394,9 +1394,21 @@ window.__ModuleLoader__.load({
       const sections = [
         { kind: 'bundle', title: dict.bundles, hint: dict.bundlesHint, labels: { private: dict.clsBundlePrivate, public: dict.clsBundlePublic }, items: state.bundles, name: (item) => item.title, sub: (item) => `${item.name} · ${item.version} · ${item.enabled ? dict.enabled : dict.disabled}` },
         { kind: 'workspace', title: dict.workspaces, hint: dict.workspacesHint, labels: { private: dict.clsWorkspacePrivate, public: dict.clsWorkspacePublic }, items: state.workspaces, name: (item) => item.title, sub: (item) => `${item.path} · ${format(dict.sessionsCount, { n: item.sessionCount })}` },
-        { kind: 'session', title: dict.sessions, hint: dict.sessionsHint, labels: { private: dict.clsSessionPrivate, public: dict.clsSessionPublic }, items: state.sessions.filter((item) => item.parentListed !== true), name: (item) => item.title, sub: (item) => `${item.id}${item.groupSize > 1 ? ` · ${item.groupSize} 个对话（整组调整）` : ''}${item.archived ? ` · ${dict.archived}` : ''}` },
+        { kind: 'session', title: dict.sessions, hint: dict.sessionsHint, labels: { private: dict.clsSessionPrivate, public: dict.clsSessionPublic }, items: state.sessions.filter((item) => !item.parentSession), name: (item) => item.title, sub: (item) => `${item.id}${item.groupSize > 1 ? ` · ${item.groupSize} 个对话（整组调整）` : ''}${item.archived ? ` · ${dict.archived}` : ''}` },
       ]
 
+      const titleClicks = React.useRef({ count: 0, at: 0 })
+      const onTitleClick = () => {
+        if (state.mode !== 'private') return
+        const now = Date.now()
+        const box = titleClicks.current
+        box.count = now - box.at > 1500 ? 1 : box.count + 1
+        box.at = now
+        if (box.count >= 5) {
+          box.count = 0
+          if (state.developerMode === false) void sessionAction('/developer', { enabled: true })
+        }
+      }
       const sessionAction = async (path, payload) => {
         setBusy(true)
         setMessage('')
@@ -1434,7 +1446,6 @@ window.__ModuleLoader__.load({
           : null)
 
       const body = h('div', { className: 'dsh-privacy-dialog-body' },
-        rootPanel,
         // A private bundle that is still composed in NORMAL is the one thing this
         // plugin must never do silently; say it loudly and offer the retry.
         (state.leaks?.length ?? 0) > 0
@@ -1547,6 +1558,9 @@ window.__ModuleLoader__.load({
                           value: item.classification === 'private' ? 'private' : 'public',
                           onChange: (next) => mark(section.kind, section.kind === 'bundle' ? item.name : item.id, next),
                         }),
+                        section.kind === 'session' && state.mode === 'private' && state.developerMode !== false
+                          ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, title: item.id === rootSessionId ? '当前 ROOT，点击取消' : '设为 ROOT（仅开发者模式显示）', onClick: () => { void sessionAction('/root', { sessionId: item.id === rootSessionId ? null : item.id }) } }, item.id === rootSessionId ? 'ROOT ✓' : '设为 ROOT')
+                          : null,
                         section.kind === 'session' && state.mode === 'private' && item.id !== rootSessionId
                           ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: () => { void sessionAction('/session/archive', { sessionId: item.id }) } }, '归档')
                           : null),
@@ -1576,7 +1590,14 @@ window.__ModuleLoader__.load({
             : null),
         message === '' ? null : h('p', { className: 'dsh-privacy-note' }, message),
         snapshot.error !== '' ? h('p', { className: 'dsh-privacy-error' }, format(dict.error, { why: snapshot.error })) : null,
-        body)
+        body,
+        state.mode === 'private' && state.developerMode !== false
+          ? h('div', { className: 'dsh-privacy-section' },
+            h('div', { className: 'dsh-privacy-section-head' }, h('span', { className: 'dsh-privacy-section-title' }, '开发者模式')),
+            h('p', { className: 'dsh-privacy-hint' }, 'ROOT 对话按钮、ROOT 开发对话与子代理模式控制只在开发者模式显示。关闭后不显示任何入口、也不留空位；在隐私模式下连续点击标题「隐私模式」5 次可重新开启。'),
+            h('div', { className: 'dsh-privacy-inline' },
+              h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: () => { void sessionAction('/developer', { enabled: false }) } }, '关闭开发者模式（隐藏 ROOT）')))
+          : null)
     }
 
     function describe(result) {
@@ -1756,7 +1777,31 @@ window.__ModuleLoader__.load({
 
       // Next to the mode button, only while PRIVATE: the settings page is a private
       // surface, so it appears when the mode is on and folds away when it is off.
-      ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+      /** Register a slot entry only while PRIVATE: in NORMAL the option does not exist at all. */
+      const registerPrivateOnly = (slotName, options, component) => {
+        ctx.effect(() => {
+          let registerEntry = null
+          let disposeEntry = null
+          const applyMode = () => {
+            const want = registerEntry !== null && (store.get().state?.mode ?? 'normal') === 'private'
+            if (want && disposeEntry === null) {
+              try { disposeEntry = registerEntry() } catch (error) { console.warn('[privacy-mode] private-only slot unavailable', error) }
+            } else if (!want && disposeEntry !== null) {
+              disposeEntry()
+              disposeEntry = null
+            }
+          }
+          const offInject = ctx.slots.inject(slotName, () => {
+            registerEntry = () => ctx.slots.register(options, component)
+            applyMode()
+            return () => { registerEntry = null; applyMode() }
+          })
+          const offStore = store.subscribe(applyMode)
+          return () => { offStore(); offInject(); if (disposeEntry !== null) { disposeEntry(); disposeEntry = null } }
+        }, `privacy-mode: ${options.id} (PRIVATE only)`)
+      }
+
+      registerPrivateOnly('conversation.input.left', {
         name: 'conversation.input.left',
         id: 'dsh-privacy-mode-settings',
         order: 21,
@@ -1772,7 +1817,7 @@ window.__ModuleLoader__.load({
           'aria-label': dict.settingsChip,
           onClick: () => setUi({ open: true, target: 'manager' }),
         }, h('style', null, CSS), h(CogIcon, { size: 14 }), dict.settingsChip)
-      }))
+      })
 
       // Sidebar foot, button 1: the mode switch and nothing else. NORMAL asks for the
       // password straight away (no explanatory panel in between); PRIVATE leaves at
@@ -1820,7 +1865,7 @@ window.__ModuleLoader__.load({
 
       // Sidebar foot, button 2: the settings page. PRIVATE only — the classification
       // surface must not exist while NORMAL is on.
-      ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+      registerPrivateOnly('sidebar.footer.action', {
         name: 'sidebar.footer.action',
         id: 'dsh-privacy-mode-settings',
         order: 31,
@@ -1836,10 +1881,10 @@ window.__ModuleLoader__.load({
           'aria-label': dict.settingsChip,
           onClick: () => setUi({ open: true, target: 'manager' }),
         }, h('style', null, CSS), h(CogIcon, { size: 16 }))
-      }))
+      })
 
       // Settings page: PRIVATE only, for the same reason.
-      ctx.slots.inject('settings.section', () => ctx.slots.register({
+      registerPrivateOnly('settings.section', {
         name: 'settings.section',
         id: 'privacy-mode',
         order: 45,
@@ -1859,7 +1904,7 @@ window.__ModuleLoader__.load({
               target: snapshot.state?.hasPin === true || snapshot.state?.hasCredential === true ? 'pin' : 'setup',
             }),
           }))
-      }))
+      })
 
       // Grouped workspace list: shadows the shipped browser only while PRIVATE is on,
       // and steps aside for good when the user asks for the original list back. The

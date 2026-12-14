@@ -295,10 +295,10 @@ async function report(mode, options = {}) {
   const checks = []
   if (mode === 'normal') {
     checks.push(['the chip reports this chat as regular', chip?.props?.['data-mode'] === 'normal' && /常规对话/u.test(chipText)])
-    checks.push(['composer settings chip is hidden', settingsChip === null])
+    checks.push(['composer settings chip is hidden', settingsChip == null])
     checks.push(['sidebar toggle exists', footerToggle !== null])
-    checks.push(['sidebar settings button is hidden', footerSettings === null])
-    checks.push(['settings page stays closed', rendered.get('settings.section#privacy-mode') === null])
+    checks.push(['sidebar settings button is hidden', footerSettings == null])
+    checks.push(['settings page stays closed', rendered.get('settings.section#privacy-mode') == null])
     checks.push(['the shipped workspace list is not shadowed', groups === undefined])
     checks.push(['an unmarked chat is not frosted', !/恢复显示/u.test(overlayText)])
     const before = marks(requests).length

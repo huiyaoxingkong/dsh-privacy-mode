@@ -9,6 +9,29 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 0.12.0 — 2026-12-15
+
+- **Privacy/regular list shows root conversations only.** Only sessions whose header carries no
+  `parentSession` are listed; child / sub-agent conversations no longer appear as rows. The
+  "未命名对话" rows came from the fallback title for sessions DSH itself never titled — mostly
+  sub-agent child sessions (82 of 202 stored sessions on this machine have `origin: subagent`
+  and no title) plus older root sessions that never got a generated title. Children are now
+  hidden from the list; an untitled root still shows `未命名对话 <last 8 of id>`.
+- **Developer mode (default ON on this machine).** `state.developerMode`, snapshot
+  `developerMode`; `setDeveloperMode` works only in PRIVATE (`/developer`). ROOT controls are
+  visible only in developer mode: the standalone ROOT panel is replaced by a 「设为 ROOT」 /
+  「ROOT ✓」 button on every root conversation row, next to its privacy/regular select. At the
+  very bottom of the settings dialog a 「关闭开发者模式（隐藏 ROOT）」 button turns it off; when
+  off, no ROOT button or footer is rendered at all (no empty space; the dialog is shorter).
+  Turn it on again by clicking the dialog title 「隐私模式」 five times quickly inside PRIVATE.
+  With developer mode off, ROOT cannot be set and ROOT tool powers are inactive
+  (`developer-mode-required`); reclassifying ROOT still releases ROOT and removes its status.
+- **No privacy settings surfaces in NORMAL.** The composer settings chip, the sidebar footer
+  settings button and the `settings.section` entry are registered only while PRIVATE is on and
+  disposed in NORMAL, so the settings sidebar shows no privacy option there (the shield toggle
+  stays).
+- Checks: 111 engine cases; client matrix green.
+
 ## 0.11.0 — 2026-12-15
 
 - **ROOT management area in the manager (PRIVATE).** A "ROOT 开发对话" section shows the ROOT

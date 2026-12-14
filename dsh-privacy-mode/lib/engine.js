@@ -699,6 +699,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
   function setRoot(sessionId, { actor = 'ui', origin = '' } = {}) {
     const current = state()
     if (current.mode !== 'private') return { ok: false, error: 'private-mode-required' }
+    if (current.developerMode === false) return { ok: false, error: 'developer-mode-required' }
     if (sessionId === null || sessionId === undefined || sessionId === '') {
       store.write({ ...current, rootSession: null })
       audit(actor, origin, 'root-set', { root: null })
@@ -749,9 +750,21 @@ export function createEngine({ store, config, services, log = () => {}, native =
     return { ok: true }
   }
 
+  /** Developer mode: ON by default on this machine; toggled from PRIVATE settings. */
+  function setDeveloperMode(enabled, { actor = 'ui', origin = '' } = {}) {
+    const current = state()
+    if (current.mode !== 'private') return { ok: false, error: 'private-mode-required' }
+    const next = enabled === true
+    if ((current.developerMode !== false) === next) return { ok: true, unchanged: true, developerMode: next }
+    store.write({ ...current, developerMode: next })
+    audit(actor, origin, 'developer-mode', { enabled: next })
+    return { ok: true, developerMode: next }
+  }
+
   /** Is this the ROOT development conversation? It is the only caller with direct powers. */
   function isRootSession(sessionId) {
     const current = state()
+    if (current.developerMode === false) return false
     return typeof current.rootSession === 'string' && current.rootSession !== '' && sessionId === current.rootSession
   }
 
@@ -841,6 +854,8 @@ export function createEngine({ store, config, services, log = () => {}, native =
       rootPrivate: current.rootSession != null && current.privateSessions.includes(current.rootSession),
       /** ROOT together with every child conversation under it: always visible in NORMAL. */
       rootGroup: current.rootSession != null ? [current.rootSession] : [],
+      /** Developer mode (ROOT controls visible). Default on for this machine. */
+      developerMode: current.developerMode !== false,
       /** A conversation asked for the verification dialog; the browser opens it once per id. */
       unlockRequest: current.unlockRequest !== null && current.unlockRequest !== undefined ? current.unlockRequest.id : '',
       /** Whether the host can raise the system dialog without the browser. */
@@ -2055,6 +2070,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
     diagnostics,
     invalidateBundles,
     noteClientError,
+    setDeveloperMode,
     requestUnlock,
     clearUnlockRequest,
     clearNativeEnrollment,
