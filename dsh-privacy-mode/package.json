@@ -1,6 +1,6 @@
 {
   "name": "dsh-privacy-mode",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "private": false,
   "type": "module",
   "description": "Asymmetric visibility modes for DeepSeek Harness: in NORMAL, marked plugins, workspaces and sessions do not exist; in PRIVATE, everything is visible again.",
@@ -32,7 +32,7 @@
     "README.md"
   ],
   "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.3.0"
+    "dsh": ">=0.3.0-rc.1 <0.4.0"
   },
   "dsh": {
     "bundle": {

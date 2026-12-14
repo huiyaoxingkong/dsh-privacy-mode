@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0 — 2026-12-14
+
+Compatibility with **DSH 0.3.0-rc.1**. `engines.dsh` moves to `>=0.3.0-rc.1 <0.4.0`; the 0.3 line
+renamed a tool package and changed archive admission, so 0.2.x is no longer claimed.
+
+- **Privacy presets follow the 0.3.0 standard preset.** `tool-office` was renamed to
+  `tool-document` (the old package no longer exists), `tool-cordis` was added, and `tool-fs` no
+  longer pins `applyPatch: false`. A preset replaces the whole child list, so a stale copy meant
+  privacy conversations lost the renamed/new tools. Both presets now match the installed
+  standard row for row (24 rows). The installed standard on this machine had been rewritten at
+  runtime by dsh-purge; only the structural delta was applied, so no third-party prompt text is
+  copied into this bundle.
+- **A private session with work running is still hidden.** 0.3.0's registry refuses
+  `archiveSession` with `WorkspaceActiveSessionError` while a turn, job, subagent or schedule is
+  active — this is what kept a scheduled session visible in NORMAL. The engine now retries with
+  `{ stopActivity: true }`, which archives and then stops that work the way the user's own stop
+  action does, and records `activityStopped` in the audit.
+- Checks: 67 engine cases (active-session archive added), the client matrix, 9 TOTP cases.
+
 ## 0.5.4 — 2026-11-30
 
 - **Frosted background behind every privacy dialog.** The scrim now blurs the page behind it

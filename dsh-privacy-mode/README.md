@@ -10,7 +10,7 @@
 
 ## 要求
 
-- DeepSeek Harness `>=0.2.2-rc.5 <0.3.0`，profile 为 `desktop`（Windows / macOS / Linux）。
+- DeepSeek Harness `>=0.3.0-rc.1 <0.4.0`，profile 为 `desktop`（Windows / macOS / Linux）。
 - 依赖 DSH 自带服务：`pluginManager`、`webServer`、`workspaceRegistry`（缺一个就不激活）。
 
 ## 安装

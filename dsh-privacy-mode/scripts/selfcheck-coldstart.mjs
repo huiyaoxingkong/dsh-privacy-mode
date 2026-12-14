@@ -955,6 +955,41 @@ async function main() {
   })
   stuckBox.cleanup()
 
+  // ---- 18. a private session with work running is still archived -------------
+  // DSH 0.3 refuses archiveSession while the session has activity; the engine retries
+  // with stopActivity and records what it stopped.
+  const busyWorld = makeWorld()
+  const busyBox = workspace()
+  const busyStore = new PrivacyStore({ dir: busyBox.dir, defaultMode: 'normal' })
+  const busyEngine = createEngine({ store: busyStore, config: config(), services: busyWorld })
+  const originalArchive = busyWorld.workspaceRegistry.archiveSession
+  const archiveCalls = []
+  busyWorld.workspaceRegistry.archiveSession = async (sessionId, options = {}) => {
+    archiveCalls.push({ sessionId, stop: options.stopActivity === true })
+    if (options.stopActivity !== true) {
+      const error = new Error(`cannot archive session '${sessionId}': the session is active (schedule)`)
+      error.name = 'WorkspaceActiveSessionError'
+      error.sessionId = sessionId
+      error.activity = [{ kind: 'schedule', items: [{ id: 'reminder-1' }] }]
+      throw error
+    }
+    return originalArchive.call(busyWorld.workspaceRegistry, sessionId)
+  }
+  busyEngine.mark('workspace', 'ws-private', 'private')
+  const busyReport = await busyEngine.reconcile({ reason: 'manual' })
+  check('an active private session is archived by stopping its work first', () => {
+    assert.deepEqual(busyReport.problems, [], JSON.stringify(busyReport.problems))
+    assert.equal(busyWorld.archived.has('s-priv-1'), true)
+    assert.equal(busyWorld.archived.has('s-priv-2'), true)
+    assert.equal(archiveCalls[0].stop, false, 'the plain archive is tried first')
+    assert.equal(archiveCalls[1].stop, true, 'then the stop-and-archive call')
+    assert.deepEqual(busyReport.activityStopped, [
+      { sessionId: 's-priv-1', activity: ['schedule'] },
+      { sessionId: 's-priv-2', activity: ['schedule'] },
+    ])
+  })
+  busyBox.cleanup()
+
   // ---- report ----------------------------------------------------------------
   for (const result of results) {
     console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.ok ? '' : `\n      ${result.error}`}`)

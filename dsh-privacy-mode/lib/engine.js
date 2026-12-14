@@ -544,12 +544,37 @@ export function createEngine({ store, config, services, log = () => {}, native =
    * differences, and rolls back the bundle selections it changed when a later
    * step fails. Used by a switch, by a marking change, and by a cold start.
    */
+  /**
+   * Archive one session through the registry.
+   *
+   * DSH 0.3 refuses with `WorkspaceActiveSessionError` while the session still has work
+   * running (its own turn, a job, a subagent, an active schedule). A private session
+   * must not stay visible in NORMAL, so when that refusal arrives the work is stopped
+   * the way the user's own stop action does (`stopActivity: true`) and the archive is
+   * retried. The caller records which kinds of activity were stopped.
+   */
+  async function archiveOne(sessionId) {
+    const registry = services.workspaceRegistry
+    try {
+      await registry.archiveSession(sessionId)
+      return { stopped: null }
+    } catch (error) {
+      if (error?.name !== 'WorkspaceActiveSessionError') throw error
+      const activity = Array.isArray(error.activity)
+        ? error.activity.map((entry) => String(entry?.kind ?? 'unknown'))
+        : []
+      await registry.archiveSession(sessionId, { stopActivity: true })
+      return { stopped: activity }
+    }
+  }
+
   async function reconcile({ actor = 'system', origin = '', reason = 'reconcile', sessionId } = {}) {
     const current = state()
     const manager = services.pluginManager
     const registry = services.workspaceRegistry
     const applied = []
     const archivedNow = []
+    const activityStopped = []
     const unarchived = []
     const problems = []
     const next = { ...current }
@@ -649,9 +674,10 @@ export function createEngine({ store, config, services, log = () => {}, native =
             }
             const stepAt = Date.now()
             try {
-              await registry.archiveSession(sessionId)
+              const outcome = await archiveOne(sessionId)
               keep.push({ sessionId, archivedAt: new Date().toISOString(), reason: 'private' })
               archivedNow.push(sessionId)
+              if (outcome.stopped !== null) activityStopped.push({ sessionId, activity: outcome.stopped })
             } catch (error) {
               problems.push(`archive ${sessionId}: ${messageOf(error)}`)
             }
@@ -673,10 +699,11 @@ export function createEngine({ store, config, services, log = () => {}, native =
         unarchived,
         problems,
         timings,
+        ...activityStopped.length > 0 ? { activityStopped } : {},
         ...idle.waited > 0 ? { idle } : {},
       })
       lastError = problems.length === 0 ? '' : problems.join('; ')
-      return { ok: true, mode: next.mode, bundles: applied, archived: archivedNow, unarchived, problems, timings }
+      return { ok: true, mode: next.mode, bundles: applied, archived: archivedNow, unarchived, problems, timings, ...activityStopped.length > 0 ? { activityStopped } : {} }
     } catch (error) {
       for (const step of [...applied].reverse()) {
         try {
@@ -756,7 +783,7 @@ export function createEngine({ store, config, services, log = () => {}, native =
       const previous = current.tempSessions.filter((id) => id !== tempSessionId)
       for (const stale of previous) {
         try {
-          await services.workspaceRegistry?.archiveSession(stale)
+          await archiveOne(stale)
         } catch (error) {
           log(`temp session ${stale} not archived: ${messageOf(error)}`)
         }
