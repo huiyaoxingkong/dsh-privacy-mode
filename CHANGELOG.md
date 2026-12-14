@@ -34,7 +34,17 @@
   `nativeEnrolled`; afterwards the section shows it as on, the prompt offers it alongside the
   password, and it can be turned off again. The wording is now "都可以用它" (both the password
   and the platform authenticator can be used), not "都用它".
-- Checks: 107 engine cases.
+- **Regular conversations cannot drive the privacy plugin.** In the tool, a regular (public)
+  conversation may only use `status` or `enter` (the verification-dialog request); every other
+  action answers `regular-conversation-not-allowed`. Conversations classified private inside
+  PRIVATE may additionally ask to `leave`. ROOT alone may manage ROOT (`unroot`, `root-private`,
+  `root-public`) and children (`child-*`); a conversation can no longer make itself ROOT through
+  the tool — ROOT is assigned by the person in the manager.
+- **NORMAL cannot force-load private bundles.** The plugin-manager guard now also refuses, while
+  the mode is not PRIVATE, `setBundleEnabled(name, true)` and `installBundle(spec)` for any bundle
+  the privacy state keeps private (private list or vault). Only the verified PRIVATE switch loads
+  them again.
+- Checks: 109 engine cases.
 
 ## 0.10.0 — 2026-12-15
 

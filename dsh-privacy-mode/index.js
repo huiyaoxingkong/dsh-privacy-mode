@@ -84,6 +84,16 @@ export function apply(ctx, rawConfig) {
   // would take the shield with it. PRIVATE may switch it off like any other bundle.
   ctx.effect(() => guardSelfBundle(services.pluginManager, {
     locked: () => { try { return engine.state().mode !== 'private' } catch { return true } },
+    // Private bundles (and anything waiting in the vault) must not be force-loaded in NORMAL.
+    protectedNames: () => {
+      try {
+        const current = engine.state()
+        return [...current.privateBundles, ...current.vault.map((item) => item.name)]
+      } catch { return [] }
+    },
+    protectedSpecs: () => {
+      try { return engine.state().vault.map((item) => item.spec) } catch { return [] }
+    },
     log,
   }), 'privacy-mode: self switch lock')
 

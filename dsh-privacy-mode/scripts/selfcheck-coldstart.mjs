@@ -1201,7 +1201,7 @@ async function main() {
     assert.equal(hEngine.job(), null, 'no switch job may be queued by a conversation')
     assert.equal(typeof hStore.read().unlockRequest?.id, 'string')
     assert.equal(rootDenied.ok, false)
-    assert.equal(rootDenied.message, 'private-mode-required')
+    assert.equal(rootDenied.message, 'regular-conversation-not-allowed')
   })
   const unlockCleared = hEngine.clearUnlockRequest({ id: hStore.read().unlockRequest.id, actor: 'harness' })
   check('a declined verification request is consumed without switching', () => {
@@ -1209,12 +1209,26 @@ async function main() {
     assert.equal(hStore.read().unlockRequest, null)
     assert.equal(hStore.read().mode, 'normal')
   })
+  hEngine.noteSessionCreated('s-regular')
   await hEngine.switchTo('private')
-  const rooted = await toolDef.execute({ action: 'root' }, exec)
+  const selfRoot = await toolDef.execute({ action: 'root' }, exec)
+  check('a conversation cannot make itself ROOT through the tool', () => {
+    assert.equal(selfRoot.ok, false)
+    assert.ok(['root-only', 'regular-conversation-not-allowed'].includes(selfRoot.message), selfRoot.message)
+    assert.equal(hStore.read().rootSession, null)
+  })
+  const regularExec = { agent: { session: { id: 's-regular' } } }
+  const regularLeave = await toolDef.execute({ action: 'leave' }, regularExec)
+  const regularStatus = await toolDef.execute({ action: 'status' }, regularExec)
+  check('a regular conversation cannot call the privacy plugin in PRIVATE beyond status/enter', () => {
+    assert.equal(regularLeave.ok, false)
+    assert.equal(regularLeave.message, 'regular-conversation-not-allowed')
+    assert.equal(regularStatus.ok, true)
+    assert.equal(hStore.read().mode, 'private')
+  })
+  hEngine.setRoot('s-pub-1', { actor: 'ui:local', origin: 'manager' })
   const privated = await toolDef.execute({ action: 'root-private' }, exec)
-  check('in PRIVATE the tool can mark the calling conversation as ROOT, and changing it back removes ROOT', () => {
-    assert.equal(rooted.ok, true, JSON.stringify(rooted))
-    assert.equal(rooted.rootSession, 's-pub-1')
+  check('ROOT can be changed back through the tool and loses its ROOT status', () => {
     assert.equal(privated.ok, true, JSON.stringify(privated))
     assert.match(privated.message, /root-released/)
     assert.equal(hStore.read().rootSession, null)
@@ -1300,12 +1314,11 @@ async function main() {
   const rootInNormal = await rDef.execute({ action: 'root' }, rootExec)
   check('ROOT cannot be set in NORMAL', () => {
     assert.equal(rootInNormal.ok, false)
-    assert.equal(rootInNormal.message, 'private-mode-required')
     assert.equal(rStore.read().rootSession, null)
   })
   rEngine.requestSwitch('private', { pin: '4821', actor: 'harness' })
   await settle(rEngine, 8000)
-  const rootMade = await rDef.execute({ action: 'root' }, rootExec)
+  const rootMade = rEngine.setRoot('r-root', { actor: 'ui:local', origin: 'manager' })
   await rEngine.switchTo('normal')
   check('ROOT is set from PRIVATE', () => {
     assert.equal(rootMade.ok, true, JSON.stringify(rootMade))
@@ -1342,7 +1355,7 @@ async function main() {
   const childByOther = await rDef.execute({ action: 'child-private', target: 'r-child' }, otherExec)
   check('a non-ROOT conversation cannot control a child mode', () => {
     assert.equal(childByOther.ok, false)
-    assert.equal(childByOther.message, 'root-only')
+    assert.ok(['root-only', 'regular-conversation-not-allowed'].includes(childByOther.message), childByOther.message)
   })
   const childBack = await rDef.execute({ action: 'child-private', target: 'r-child' }, rootExec)
   check('ROOT can set the child back to private', () => {

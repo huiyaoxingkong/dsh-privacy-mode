@@ -60,7 +60,7 @@ export function registerPrivacyTool(options = {}) {
   return tools.register({
     name: 'privacy_mode',
     description:
-      'Report the profile visibility mode and, in some modes, adjust it. In NORMAL the tool cannot switch by itself: action enter asks for the verification dialog for the user, and the mode stays NORMAL until it is answered. Exception: when the calling conversation is the ROOT development conversation (highest privilege, meant only for developing and testing this plugin), enter switches directly without the dialog. In PRIVATE it can ask the profile to leave to NORMAL (queued; the call returns at once). PRIVATE only: manage ROOT with root (mark this conversation), unroot, root-private or root-public; and, from ROOT itself, child-private / child-public with target=<child conversation id> sets the mode of one child (sub-agent) conversation for testing. root-private or root-public turn ROOT back into an ordinary private or regular conversation and remove the ROOT status. ROOT is always displayed normally in NORMAL; its classification can only be changed in PRIVATE.',
+      'Report the profile visibility mode and, in some modes, adjust it. In NORMAL the tool cannot switch by itself: action enter asks for the verification dialog for the user, and the mode stays NORMAL until it is answered. Exception: when the calling conversation is the ROOT development conversation (highest privilege, meant only for developing and testing this plugin), enter switches directly without the dialog. In PRIVATE it can ask the profile to leave to NORMAL (queued; the call returns at once). PRIVATE only: manage ROOT (setting ROOT is done by the person in the manager; ROOT may unroot or turn itself back into an ordinary private/regular conversation with root-private / root-public); and, from ROOT itself, child-private / child-public with target=<child conversation id> sets the mode of one child (sub-agent) conversation for testing. root-private or root-public turn ROOT back into an ordinary private or regular conversation and remove the ROOT status. ROOT is always displayed normally in NORMAL; its classification can only be changed in PRIVATE. A regular (public) conversation may only use status or enter; every other action answers regular-conversation-not-allowed.',
     parameters: {
       type: 'object',
       properties: {
@@ -79,7 +79,14 @@ export function registerPrivacyTool(options = {}) {
       const sessionId = typeof exec?.agent?.session?.id === 'string' ? exec.agent.session.id : ''
       const isRoot = engine !== undefined && typeof engine.isRootSession === 'function' && engine.isRootSession(sessionId)
       let outcome = { ok: true }
-      if (action === 'status') {
+      // A regular (public) conversation may only read the state or ask for the verification
+      // dialog. It cannot leave PRIVATE, manage ROOT or control children. A conversation
+      // classified private inside PRIVATE may additionally ask to leave. ROOT may do all.
+      const callerPrivate = current.mode === 'private' && Array.isArray(current.privateSessions) && current.privateSessions.includes(sessionId)
+      const isRegular = !isRoot && !callerPrivate
+      if (isRegular && action !== 'status' && action !== 'enter') {
+        outcome = { ok: false, message: 'regular-conversation-not-allowed' }
+      } else if (action === 'status') {
         outcome = { ok: true, message: 'status' }
       } else if (action === 'enter') {
         if (current.mode === 'private') outcome = { ok: true, message: 'already-private' }
@@ -113,6 +120,7 @@ export function registerPrivacyTool(options = {}) {
         }
       } else if (action === 'root' || action === 'unroot') {
         if (current.mode !== 'private') outcome = { ok: false, message: 'private-mode-required' }
+        else if (!isRoot) outcome = { ok: false, message: 'root-only' }
         else if (engine === undefined || typeof engine.setRoot !== 'function') outcome = { ok: false, message: 'unavailable' }
         else if (action === 'root' && sessionId === '') outcome = { ok: false, message: 'no-session' }
         else {
@@ -121,6 +129,7 @@ export function registerPrivacyTool(options = {}) {
         }
       } else if (action === 'root-private' || action === 'root-public') {
         if (current.mode !== 'private') outcome = { ok: false, message: 'private-mode-required' }
+        else if (!isRoot) outcome = { ok: false, message: 'root-only' }
         else if (engine === undefined || typeof engine.setRootPrivate !== 'function') outcome = { ok: false, message: 'unavailable' }
         else {
           const result = engine.setRootPrivate(action === 'root-private', { actor: 'agent', origin: 'tool' })
