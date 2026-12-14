@@ -22,9 +22,11 @@ PRIVATE  everything composed again; private chats readable, tagged and listed by
 
 ## What it does
 
-- **One switch, three planes.** A bundle marked private stops being composed — not disabled,
-  absent — so its tools never reach the tool catalog. Workspaces and sessions of a private
-  workspace are archived through DSH's own registry, never deleted.
+- **One switch, three planes.** A bundle marked private is uninstalled in NORMAL — DSH 0.3.0
+  keeps a disabled bundle in the Plugins list, so disabling is not enough — and reinstalled from
+  its recorded spec on entry to PRIVATE. Its tools never reach the tool catalog while NORMAL is
+  on. Workspaces and sessions of a private workspace are archived through DSH's own registry,
+  never deleted.
 - **Locked entry.** A password (scrypt, no plaintext), the operating system's own dialog, or an
   authenticator app's six-digit code gates PRIVATE. The OS dialog is raised by the **host** when the
   page cannot: Windows Hello through WinRT `UserConsentVerifier`, Touch ID through Electron's

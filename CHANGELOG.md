@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0 — 2026-12-14
+
+- **Private bundles are uninstalled in NORMAL, not only disabled.** DSH 0.3.0 keeps a disabled
+  bundle installed: it still appears in Plugins → 已安装插件 (greyed) and in the `@`-mention
+  suggestions. "Disable" therefore did not satisfy "does not exist". NORMAL now uninstalls each
+  private bundle into a vault (`state.vault`: name + the spec it came from) and PRIVATE reinstalls
+  it from that spec — registry packages pinned to the exact installed version, local ones from
+  their `link:`/`file:` source. Vault entries are written before anything else, rollback puts
+  back what a failed attempt moved, and a failed reinstall is reported in `problems` and retried
+  on the next reconcile.
+- Checks: 70 engine cases (NORMAL uninstalls → PRIVATE reinstalls from spec → leaving uninstalls
+  again).
+
 ## 0.6.0 — 2026-12-14
 
 Compatibility with **DSH 0.3.0-rc.1**. `engines.dsh` moves to `>=0.3.0-rc.1 <0.4.0`; the 0.3 line

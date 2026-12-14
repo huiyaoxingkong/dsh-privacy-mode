@@ -49,6 +49,9 @@ export function emptyState(defaultMode = 'normal') {
     // whoever reads this file can mint codes, which is why it is optional and never
     // the only way in.
     totp: null,
+    // Private bundles that NORMAL uninstalled, with the spec PRIVATE reinstalls them
+    // from. A disabled bundle is still listed by DSH; only an uninstalled one is gone.
+    vault: [],
     privateBundles: [],
     publicBundles: [],
     privateWorkspaces: [],
@@ -96,6 +99,26 @@ function asArchived(value) {
   return out
 }
 
+/** Bundles NORMAL uninstalled: name plus the spec PRIVATE reinstalls them from. */
+function asVault(value) {
+  if (!Array.isArray(value)) return []
+  const seen = new Set()
+  const out = []
+  for (const item of value) {
+    if (item === null || typeof item !== 'object') continue
+    if (typeof item.name !== 'string' || item.name === '' || typeof item.spec !== 'string' || item.spec === '') continue
+    if (seen.has(item.name)) continue
+    seen.add(item.name)
+    out.push({
+      name: item.name,
+      spec: item.spec,
+      version: typeof item.version === 'string' ? item.version : '',
+      removedAt: typeof item.removedAt === 'string' ? item.removedAt : new Date().toISOString(),
+    })
+  }
+  return out
+}
+
 /** Accept only the fields this version understands, with their declared types. */
 export function normalizeState(raw, defaultMode = 'normal') {
   const base = emptyState(defaultMode)
@@ -119,6 +142,7 @@ export function normalizeState(raw, defaultMode = 'normal') {
       lastStep: Number.isFinite(raw.totp.lastStep) ? raw.totp.lastStep : 0,
       createdAt: typeof raw.totp.createdAt === 'string' ? raw.totp.createdAt : new Date().toISOString(),
     } : null,
+    vault: asVault(raw.vault),
     privateBundles: asStringList(raw.privateBundles),
     publicBundles: asStringList(raw.publicBundles),
     privateWorkspaces: asStringList(raw.privateWorkspaces),
@@ -162,7 +186,7 @@ function isCredential(value) {  if (value === null || typeof value !== 'object')
   )
 }
 
-/** A stored TOTP seed: base32 text plus the parameters it was enrolled with. */
+/** An authenticator-app seed: base32 text plus the parameters it was enrolled with. */
 function isTotpRecord(value) {
   if (value === null || typeof value !== 'object') return false
   return (

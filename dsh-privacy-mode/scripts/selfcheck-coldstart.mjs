@@ -990,6 +990,56 @@ async function main() {
   })
   busyBox.cleanup()
 
+  // ---- 19. NORMAL uninstalls private bundles; PRIVATE puts them back --------
+  // DSH 0.3.0 keeps a disabled bundle installed and lists it in the Plugins page and
+  // in @-mentions. Disabling is therefore not enough for "absent": uninstall it into
+  // the vault and reinstall it from the recorded spec on the way back in.
+  const vaultWorld = makeWorld()
+  const vaultBox = workspace()
+  const vaultStore = new PrivacyStore({ dir: vaultBox.dir, defaultMode: 'normal' })
+  const vaultPm = vaultWorld.pluginManager
+  Object.assign(vaultWorld.bundles.get('beta-plugin'), { removable: true, source: 'beta-plugin@^1.0.0' })
+  const installedSpecs = []
+  vaultPm.removeBundle = async (name) => {
+    vaultWorld.bundles.delete(name)
+    return { changed: true, application: 'applied' }
+  }
+  vaultPm.installBundle = async (spec) => {
+    installedSpecs.push(spec)
+    vaultWorld.bundles.set('beta-plugin', { name: 'beta-plugin', version: '1.0.0', enabled: true, installed: true, removable: true, source: 'beta-plugin@^1.0.0', rows: [{}] })
+    return { changed: true, application: 'applied' }
+  }
+  const vaultEngine = createEngine({ store: vaultStore, config: config(), services: vaultWorld })
+  vaultEngine.mark('bundle', 'beta-plugin', 'private')
+  const outReport = await vaultEngine.reconcile({ reason: 'manual' })
+  check('NORMAL uninstalls a private bundle instead of only disabling it', () => {
+    assert.deepEqual(outReport.uninstalled, ['beta-plugin'], JSON.stringify(outReport))
+    assert.equal(vaultWorld.bundles.has('beta-plugin'), false, 'the bundle is still installed')
+    assert.equal(vaultWorld.archived.has('s-pub-1'), false)
+    const vault = vaultStore.read().vault
+    assert.equal(vault.length, 1)
+    assert.equal(vault[0].name, 'beta-plugin')
+    assert.equal(vault[0].spec, 'beta-plugin@1.0.0')
+  })
+  const back = vaultEngine.requestSwitch('private')
+  assert.equal(back.accepted, true, JSON.stringify(back))
+  await settle(vaultEngine, 8000)
+  check('PRIVATE reinstalls the vaulted bundle from its recorded spec', () => {
+    assert.equal(vaultStore.read().mode, 'private')
+    assert.deepEqual(installedSpecs, ['beta-plugin@1.0.0'])
+    assert.equal(vaultWorld.bundles.get('beta-plugin')?.enabled, true)
+    assert.deepEqual(vaultStore.read().vault, [])
+  })
+  const leaveAgain = vaultEngine.requestSwitch('normal')
+  assert.equal(leaveAgain.accepted, true, JSON.stringify(leaveAgain))
+  await settle(vaultEngine, 8000)
+  check('leaving again uninstalls it once more', () => {
+    assert.equal(vaultStore.read().mode, 'normal')
+    assert.equal(vaultWorld.bundles.has('beta-plugin'), false)
+    assert.deepEqual(vaultStore.read().vault.map((item) => item.name), ['beta-plugin'])
+  })
+  vaultBox.cleanup()
+
   // ---- report ----------------------------------------------------------------
   for (const result of results) {
     console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.ok ? '' : `\n      ${result.error}`}`)

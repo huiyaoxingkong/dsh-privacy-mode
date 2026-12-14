@@ -61,6 +61,19 @@ function messageOf(error) {
 }
 
 /**
+ * The spec to reinstall a bundle from, recorded before NORMAL uninstalls it.
+ * Local links keep their `link:`/`file:` source; registry packages pin the exact
+ * version that was installed, so a restore never silently upgrades.
+ */
+function restoreSpec(bundle) {
+  const source = typeof bundle?.source === 'string' ? bundle.source : ''
+  if (/^(?:link:|file:|git\+|github:|gitlab:|https?:|\.{1,2}[\\/]|[A-Za-z]:\\)/u.test(source)) return source
+  if (typeof bundle?.version === 'string' && bundle.version !== '') return `${bundle.name}@${bundle.version}`
+  return source !== '' ? source : bundle.name
+}
+
+
+/**
  * @param {object} options
  * @param {import('./store.js').PrivacyStore} options.store
  * @param {object} options.config resolved plugin config
@@ -366,6 +379,9 @@ export function createEngine({ store, config, services, log = () => {}, native =
             version: bundle.version ?? '',
             enabled: bundle.enabled === true,
             removable: bundle.removable === true,
+            // Where the bundle came from, so NORMAL can uninstall it and PRIVATE can
+            // put it back from the same place.
+            source: typeof bundle.source === 'string' ? bundle.source : '',
             rowCount: Array.isArray(bundle.rows) ? bundle.rows.length : 0,
             title: localized(bundle.meta?.title) || bundle.name,
             self: bundle.name === SELF_BUNDLE,
@@ -497,6 +513,8 @@ export function createEngine({ store, config, services, log = () => {}, native =
       leaks: current.mode === 'private'
         ? []
         : current.privateBundles.filter((name) => bundles.some((bundle) => bundle.name === name && bundle.enabled === true)),
+      /** Bundles NORMAL uninstalled; PRIVATE puts them back. */
+      vault: current.vault.map((item) => item.name),
       /** Whether the host can raise the system dialog without the browser. */
       native: nativeCache,
       credential: publicCredential(current.credential),
@@ -577,6 +595,10 @@ export function createEngine({ store, config, services, log = () => {}, native =
     const activityStopped = []
     const unarchived = []
     const problems = []
+    /** Vault entries installed / uninstalled during this reconcile, for the audit and rollback. */
+    const installedNow = []
+    const removedNow = []
+    let rollbackVault = [...current.vault]
     const next = { ...current }
     // Timing is diagnostic, not decoration: a profile reload per bundle is the one
     // step that can make a switch feel like a hang.
@@ -594,8 +616,42 @@ export function createEngine({ store, config, services, log = () => {}, native =
     try {
       if (manager !== undefined) {
         const listingAt = Date.now()
-        const bundles = await bundleSnapshot({ fresh: true })
+        let bundles = await bundleSnapshot({ fresh: true })
         timings.push({ step: 'listBundles', ms: Date.now() - listingAt })
+
+        // PRIVATE: bring back what NORMAL uninstalled. A bundle that is already
+        // installed again only drops out of the vault.
+        if (next.mode === 'private' && next.vault.length > 0 && typeof manager.installBundle === 'function') {
+          const restored = []
+          for (const item of next.vault) {
+            if (cancelRequested) throw new Error('superseded by a newer request')
+            if (bundles.some((bundle) => bundle.name === item.name && bundle.installed === true)) {
+              restored.push(item.name)
+              continue
+            }
+            const installAt = Date.now()
+            try {
+              const result = await manager.installBundle(item.spec)
+              timings.push({ step: `install:${item.name}`, ms: Date.now() - installAt })
+              const application = result?.application ?? 'unknown'
+              if (application === 'failed' || application === 'cancelled') {
+                problems.push(`reinstall ${item.name}: ${application}`)
+                continue
+              }
+              restored.push(item.name)
+              installedNow.push(item)
+            } catch (error) {
+              timings.push({ step: `install:${item.name}`, ms: Date.now() - installAt })
+              problems.push(`reinstall ${item.name}: ${messageOf(error)}`)
+            }
+          }
+          if (restored.length > 0) {
+            next.vault = next.vault.filter((item) => !restored.includes(item.name))
+            store.write(next)
+            bundles = await bundleSnapshot({ fresh: true })
+          }
+        }
+
         let disabledByMode = [...current.disabledByMode]
         for (const bundle of bundles) {
           // A newer request supersedes this one; stop before moving another bundle and
@@ -628,6 +684,46 @@ export function createEngine({ store, config, services, log = () => {}, native =
               ? { ...bundle, enabled: toggled.get(bundle.name) }
               : bundle),
           }
+        }
+
+        // NORMAL: a disabled bundle is still installed, and DSH 0.3.0 keeps listing it
+        // in the Plugins page and in @-mentions. To be truly absent, uninstall it into
+        // the vault; PRIVATE reinstalls from the recorded spec.
+        if (next.mode === 'normal' && typeof manager.removeBundle === 'function') {
+          let removedAny = false
+          for (const bundle of bundles) {
+            if (!next.privateBundles.includes(bundle.name)) continue
+            const enabledNow = applied.find((item) => item.name === bundle.name)?.to ?? bundle.enabled
+            if (bundle.installed === false || enabledNow === true || bundle.removable !== true) continue
+            if (cancelRequested) throw new Error('superseded by a newer request')
+            const removeAt = Date.now()
+            try {
+              const result = await manager.removeBundle(bundle.name)
+              timings.push({ step: `remove:${bundle.name}`, ms: Date.now() - removeAt })
+              const application = result?.application ?? 'unknown'
+              if (application === 'failed' || application === 'cancelled') {
+                problems.push(`remove ${bundle.name}: ${application}`)
+                continue
+              }
+            } catch (error) {
+              timings.push({ step: `remove:${bundle.name}`, ms: Date.now() - removeAt })
+              problems.push(`remove ${bundle.name}: ${messageOf(error)}`)
+              continue
+            }
+            const item = {
+              name: bundle.name,
+              spec: restoreSpec(bundle),
+              version: typeof bundle.version === 'string' ? bundle.version : '',
+              removedAt: new Date().toISOString(),
+            }
+            if (!next.vault.some((entry) => entry.name === bundle.name)) next.vault = [...next.vault, item]
+            removedNow.push(item)
+            // Persist at once: a crash after the uninstall must not lose the spec that
+            // brings the bundle back.
+            store.write(next)
+            removedAny = true
+          }
+          if (removedAny) bundleCache = { at: 0, value: [] }
         }
       } else {
         problems.push('pluginManager is unavailable, so no plugin was switched')
@@ -700,11 +796,43 @@ export function createEngine({ store, config, services, log = () => {}, native =
         problems,
         timings,
         ...activityStopped.length > 0 ? { activityStopped } : {},
+        ...installedNow.length > 0 ? { reinstalled: installedNow.map((item) => item.name) } : {},
+        ...removedNow.length > 0 ? { uninstalled: removedNow.map((item) => item.name) } : {},
         ...idle.waited > 0 ? { idle } : {},
       })
       lastError = problems.length === 0 ? '' : problems.join('; ')
-      return { ok: true, mode: next.mode, bundles: applied, archived: archivedNow, unarchived, problems, timings, ...activityStopped.length > 0 ? { activityStopped } : {} }
+      return {
+        ok: true,
+        mode: next.mode,
+        bundles: applied,
+        archived: archivedNow,
+        unarchived,
+        problems,
+        timings,
+        ...activityStopped.length > 0 ? { activityStopped } : {},
+        ...installedNow.length > 0 ? { reinstalled: installedNow.map((item) => item.name) } : {},
+        ...removedNow.length > 0 ? { uninstalled: removedNow.map((item) => item.name) } : {},
+      }
     } catch (error) {
+      // Undo the vault moves this attempt made: a bundle NORMAL uninstalled goes back
+      // in, and one PRIVATE reinstalled is removed again. Whatever could not be put
+      // back stays recorded in the vault so the next attempt can finish the job.
+      for (const item of [...removedNow].reverse()) {
+        try {
+          await services.pluginManager.installBundle(item.spec)
+        } catch (rollbackError) {
+          problems.push(`rollback reinstall ${item.name}: ${messageOf(rollbackError)}`)
+        }
+      }
+      for (const item of [...installedNow].reverse()) {
+        try {
+          await services.pluginManager.removeBundle(item.name)
+        } catch (rollbackError) {
+          // Still installed after a failed rollback: keep it out of the vault.
+          rollbackVault = rollbackVault.filter((entry) => entry.name !== item.name)
+          problems.push(`rollback remove ${item.name}: ${messageOf(rollbackError)}`)
+        }
+      }
       for (const step of [...applied].reverse()) {
         try {
           await services.pluginManager.setBundleEnabled(step.name, !step.to)
@@ -726,14 +854,14 @@ export function createEngine({ store, config, services, log = () => {}, native =
           problems.push(`rollback archive ${sessionId}: ${messageOf(rollbackError)}`)
         }
       }
-      store.write(current)
+      store.write({ ...current, vault: rollbackVault })
       emitMode(current.mode)
       lastError = messageOf(error)
       // The thrown error is a problem too: callers retry on a non-empty list, and a
       // failed toggle that only reached `lastError` used to end the attempt silently.
       if (!problems.some((item) => item.includes(lastError))) problems.push(lastError)
       audit(actor, origin, `${reason}-failed`, { error: lastError, problems })
-      return { ok: false, rolledBack: true, mode: current.mode, error: lastError, problems }
+      return { ok: false, rolledBack: true, mode: current.mode, error: lastError, problems, timings }
     }
   }
 
