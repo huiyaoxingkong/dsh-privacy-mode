@@ -1552,6 +1552,7 @@ window.__ModuleLoader__.load({
                         h('span', { className: 'dsh-privacy-pill' }, `${item.classification === 'private' ? section.labels.private : section.labels.public} · 已归档，不可调整`),
                         state.mode === 'private' && item.id !== rootSessionId ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: () => { if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm('彻底删除这个对话？删除后记录无法恢复。')) return; void sessionAction('/session/delete', { sessionId: item.id }) } }, '彻底删除') : null)
                       : h('div', { className: 'dsh-privacy-inline' },
+                        state.developerMode !== false && section.kind === 'session' && item.id === rootSessionId ? h('span', { className: 'dsh-privacy-pill', 'data-testid': 'privacy-root-badge' }, '已 ROOT') : null,
                         h(ClassificationSelect, {
                           dict,
                           labels: section.labels,
@@ -1559,7 +1560,7 @@ window.__ModuleLoader__.load({
                           onChange: (next) => mark(section.kind, section.kind === 'bundle' ? item.name : item.id, next),
                         }),
                         section.kind === 'session' && state.mode === 'private' && state.developerMode !== false
-                          ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, title: item.id === rootSessionId ? '当前 ROOT，点击取消' : '设为 ROOT（仅开发者模式显示）', onClick: () => { void sessionAction('/root', { sessionId: item.id === rootSessionId ? null : item.id }) } }, item.id === rootSessionId ? 'ROOT ✓' : '设为 ROOT')
+                          ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, title: item.id === rootSessionId ? '当前 ROOT，点击取消' : '设为 ROOT（仅开发者模式显示）', onClick: () => { void sessionAction('/root', { sessionId: item.id === rootSessionId ? null : item.id }) } }, item.id === rootSessionId ? '取消 ROOT' : '设为 ROOT')
                           : null,
                         section.kind === 'session' && state.mode === 'private' && item.id !== rootSessionId
                           ? h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: () => { void sessionAction('/session/archive', { sessionId: item.id }) } }, '归档')
@@ -1721,7 +1722,8 @@ window.__ModuleLoader__.load({
           ? undefined
           : (state?.workspaces ?? []).find((workspace) => workspace.id === session.workspaceId && workspace.classification === 'private')
         const isPrivate = session?.classification === 'private' || privateWorkspace !== undefined
-        const label = isPrivate ? dict.convPrivate : dict.convNormal
+        const isRoot = state?.developerMode !== false && typeof state?.rootSession === 'string' && state.rootSession !== '' && state.rootSession === sessionId
+        const label = `${isPrivate ? dict.convPrivate : dict.convNormal}${isRoot ? ' · 已 ROOT' : ''}`
         // The frost layer lives in a slot without props; this is where it learns which
         // conversation is on screen.
         activeSessionId = sessionId

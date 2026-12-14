@@ -9,8 +9,14 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
-## 0.12.0 — 2026-12-15
+## 0.11.5 — 2026-12-15
 
+- **ROOT 标识.** The ROOT conversation now carries an explicit **「已 ROOT」** badge next to its
+  name in the manager's privacy/regular list, and the composer chip of that conversation reads
+  `… · 已 ROOT`. Both appear only in developer mode (and only for the ROOT conversation itself).
+  The row button reads 「取消 ROOT」 for the ROOT conversation and 「设为 ROOT」 for the others.
+- 版本说明：0.11.5 是对 0.11.0 功能的完善（开发者模式、ROOT 按钮、仅根对话列出等），取代先前的
+  0.12.0 编号；功能内容与已发布的 0.12.0 相同并多了 ROOT 标识。
 - **Privacy/regular list shows root conversations only.** Only sessions whose header carries no
   `parentSession` are listed; child / sub-agent conversations no longer appear as rows. The
   "未命名对话" rows came from the fallback title for sessions DSH itself never titled — mostly
