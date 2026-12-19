@@ -11,6 +11,7 @@
 ## 要求
 
 - DeepSeek Harness `>=0.3.0-rc.1 <0.4.0`，profile 为 `desktop`（Windows / macOS / Linux）。
+  运行期基线为 `0.3.0-rc.1`；已按 rc.4 的发布说明、升级指南与源码核对并准备（见仓库 `docs/RC4-READINESS.md`），无需改预设或代码即可安装 rc.4。
 - 依赖 DSH 自带服务：`pluginManager`、`webServer`、`workspaceRegistry`（缺一个就不激活）。
 
 ## 安装

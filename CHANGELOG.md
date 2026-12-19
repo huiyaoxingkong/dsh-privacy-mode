@@ -9,6 +9,26 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 0.11.7 — 2026-12-20
+
+- **DSH 0.3.0-rc.4 readiness (docs/metadata only; no behaviour change).** Reviewed the rc.2/rc.3/rc.4
+  release notes, every rc.1→rc.4 upgrade guide (cua-bundle-retired, chat-tools,
+  computer-use-skill, cua-default-enabled, cua-native-cleanup; none under rc.3), the 170-commit
+  compare and the rc.1/rc.4 source trees, and audited each surface this plugin touches:
+  - `pluginManager` and `workspaceRegistry` sources are unchanged in rc.4; `tools.register`,
+    `sessionQuery.readTitleSnapshots`, `session/created` and the five client slots we use
+    (`sidebar.workspaces`, `sidebar.footer.action`, `conversation.input.left`, `settings.section`,
+    `shell.overlay`) are all still present in the rc.4 catalogs.
+  - rc.4 adds an optional `allow` filter to `tool-registry-native`; only the built-in `chat`
+    presets use it (`web_search`, `web_fetch`). Our `privacy-normal` / `privacy-private` rows and
+    the rc.4 `standard.patch.yml` are unchanged — `scripts/check-presets.mjs` against the rc.4
+    standard: PASS (24 rows).
+  - `engines.dsh` stays `>=0.3.0-rc.1 <0.4.0`; semver check: `0.3.0-rc.4` satisfies it.
+  - Notes for rc.4 users: Computer Use (`ui-cua`) is now enabled by default (a built-in plugin,
+    not one of the privacy-managed bundles); in a `chat`-preset session `privacy_mode` and other
+    non-web tools are not exposed (rc.4 design). Vendor bump cordis 4.2.1 etc. is not
+    runtime-tested here — the installed DSH is still rc.1. Full matrix: `docs/RC4-READINESS.md`.
+
 ## 0.11.6 — 2026-12-15
 
 - **ROOT stays visible and usable in NORMAL.** Reconcile now always gives the ROOT conversation

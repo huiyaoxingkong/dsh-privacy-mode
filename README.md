@@ -75,8 +75,10 @@ plugin_manager install_bundle {"target": "github:huiyaoxingkong/dsh-privacy-mode
 plugin_manager set_bundle    {"target": "dsh-privacy-mode", "enabled": true}
 ```
 
-Requires DSH `>=0.3.0-rc.1 <0.4.0`. Enabling or disabling the bundle recomposes the profile; a
-running turn can be interrupted, which is why the switch itself answers before it runs.
+Requires DSH `>=0.3.0-rc.1 <0.4.0`. Checked against DSH `0.3.0-rc.1` at runtime and prepared
+for `0.3.0-rc.4` by source/upgrade-guide review (see [docs/RC4-READINESS.md](docs/RC4-READINESS.md)).
+Enabling or disabling the bundle recomposes the profile; a running turn can be interrupted,
+which is why the switch itself answers before it runs.
 
 ## Market index
 
