@@ -74,12 +74,12 @@
       },
       "versions": [
         {
-          "version": "0.11.6",
-          "publishTimestamp": 1797276871,
+          "version": "0.11.7",
+          "publishTimestamp": 1797702773,
           "source": {
             "type": "git",
             "url": "https://github.com/huiyaoxingkong/dsh-privacy-mode",
-            "commit": "38476f534a8cb13c65df3536414a6cf914fcd6c3",
+            "commit": "2196bf4f07a638e539e4da9daeccc8baa12c80ac",
             "path": "dsh-privacy-mode"
           },
           "engines": {
