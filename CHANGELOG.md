@@ -9,6 +9,22 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 0.11.8 — 2026-12-20
+
+- **DSH all-versions compatibility feasibility study (docs only; no behaviour change).** Added
+  `docs/DSH-ALL-VERSIONS-FEASIBILITY.md`. Findings: DSH has 51 `dsh-v*` tags from 0.1.0-rc.7 to
+  0.3.0-rc.4 (50 Releases; 0.1.5-rc.3 is tag-only). Literal all-version compatibility with one
+  build is **not feasible**: releases up to 0.1.6-alpha.1 (17 + tag-only rc.3 = 18 versions) have
+  no `plugin-manager`, which this bundle requires; 0.1.6-alpha.2 … 0.2.3-alpha.3 (27 releases)
+  have the core methods and all five client slots, but the bundled presets drift against each
+  version's standard preset (missing `tool-document`/`tool-cordis`/`tool-plugin-market`/
+  `time-context`/`tool-schedule`; standard adds `tool-office`/`tool-ralph`/subagent rows) and the
+  era also changed install-over-installed, `listBundles` fields, client module metadata, dynamic
+  client packages, row package selection and agent preset config. Preset parity is zero from
+  0.2.3-alpha.4 onward (0.2.3-alpha.4, 0.3.0-alpha.1, rc.1–rc.4). Recommended target:
+  `>=0.2.3-alpha.4`, with rc.2–rc.4 runtime smoke tests first, then a version-aware preset
+  generator and compatibility layer if the middle band is wanted.
+
 ## 0.11.7 — 2026-12-20
 
 - **DSH 0.3.0-rc.4 readiness (docs/metadata only; no behaviour change).** Reviewed the rc.2/rc.3/rc.4
