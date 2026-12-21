@@ -83,6 +83,8 @@ starts at **0.2.2-rc.2** and runs to the latest DSH; only desktop **stable** bui
 tested/supported (0.2.2-rc.5, 0.3.0-rc.1–rc.4), other versions may work but are untested. The
 manifest still declares the verified range `>=0.3.0-rc.1 <0.4.0` until the legacy adapter is
 implemented and tested — see [docs/DSH-STABLE-COMPAT-PLAN.md](docs/DSH-STABLE-COMPAT-PLAN.md).
+First isolated per-version smoke results are recorded in
+[docs/DSH-STABLE-TEST-MATRIX.md](docs/DSH-STABLE-TEST-MATRIX.md).
 Enabling or disabling the bundle recomposes the profile; a running turn can be interrupted,
 which is why the switch itself answers before it runs.
 

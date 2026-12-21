@@ -9,6 +9,29 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 0.11.11 — 2026-12-21
+
+- **Per-version isolated smoke tests + fix for runtime version detection.** Added
+  `docs/DSH-STABLE-TEST-MATRIX.md`.
+  - Tested in `_audit/dsh-test/<ver>` with a separate `DSH_HOME`, profile and port using the npm
+    `@deepseek-ai/dsh@<version>` runtimes on the bundled Node 24.22.3; the installed desktop
+    instance stayed at 0.3.0-rc.1 and was not modified.
+  - 0.3.0-rc.1 (isolated), rc.2, rc.3 and rc.4: plugin installs normally, boots, `/state` returns
+    200 with the correct `dshVersion` / `dshGeneration: modern`, `bundlesReady: true`, no leaks and
+    `boot problems: []`.
+  - 0.2.2-rc.5 and 0.2.2-rc.2: engines refuses normal install; in the isolated profile only,
+    `dsh plugin allow-version … --accept-risk` was used. With the plugin forced in, both boot,
+    `/state` is 200 with `generation: legacy`, `bundlesReady: true`, no leaks, boot problems `[]`.
+    Legacy tool registration / preset rows / real session composition remain unverified.
+  - **Fix:** `readInstalledDshVersion` now prefers the `@deepseek-ai/dsh` manifest found next to
+    the running entry script (`process.argv[1]`, source `argv:runtime`) over an inherited
+    `DSH_INSTALL_DIR`; the first rc.4 isolated run wrongly reported 0.3.0-rc.1 (verified=true) from
+    the parent environment. After the fix rc.4 reports 0.3.0-rc.4, rc.5 reports 0.2.2-rc.5, rc.22
+    reports 0.2.2-rc.2. New assertion covers argv precedence; engine 118/118, client matrix green,
+    TOTP 9/9.
+  - `dshRuntimeVerified` remains true only for 0.3.0-rc.1 (full acceptance); rc.2–rc.4 have only
+    passed the host boot smoke so far. `engines.dsh` unchanged.
+
 ## 0.11.10 — 2026-12-21
 
 - **DSH version introspection + generation dispatch skeleton (supports the stable-only plan).**

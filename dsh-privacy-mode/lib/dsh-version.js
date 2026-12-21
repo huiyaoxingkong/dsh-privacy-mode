@@ -108,19 +108,44 @@ function readVersionFile(filename) {
   }
 }
 
+/** Walk up from the running DSH entry script and read the `@deepseek-ai/dsh` manifest beside it. */
+function readRuntimeFromArgv(argv) {
+  if (!Array.isArray(argv) || typeof argv[1] !== 'string' || argv[1] === '') return ''
+  try {
+    let dir = path.dirname(argv[1])
+    for (let depth = 0; depth < 10; depth += 1) {
+      const manifestPath = path.join(dir, 'package.json')
+      if (existsSync(manifestPath)) {
+        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+        if (manifest !== null && typeof manifest === 'object' && manifest.name === '@deepseek-ai/dsh') {
+          return typeof manifest.version === 'string' && parseDshVersion(manifest.version) !== null ? manifest.version.trim() : ''
+        }
+      }
+      const parent = path.dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+  } catch {}
+  return ''
+}
+
 /**
  * Find the installed DSH version. Order: explicit override, DSH_VERSION env, the runtime manifest
- * under DSH_INSTALL_DIR, then the Electron resources path of the desktop app. Returns
+ * next to the running entry script (`process.argv[1]`, the most accurate inside a CLI/embedded
+ * host), DSH_INSTALL_DIR, then the Electron resources path of the desktop app. Returns
  * `{ version, generation, source, ...classification }`; `version` is '' when nothing was found.
  */
 export function readInstalledDshVersion(options = {}) {
   const env = options.env !== undefined ? options.env : (typeof process !== 'undefined' ? process.env : {})
+  const argv = options.argv !== undefined ? options.argv : (typeof process !== 'undefined' ? process.argv : [])
   const resourcesPath = options.resourcesPath !== undefined
     ? options.resourcesPath
     : (typeof process !== 'undefined' && typeof process.resourcesPath === 'string' ? process.resourcesPath : '')
   const candidates = []
   if (typeof options.configured === 'string') candidates.push(['config', options.configured])
   if (typeof env.DSH_VERSION === 'string') candidates.push(['env:DSH_VERSION', env.DSH_VERSION])
+  const fromArgv = readRuntimeFromArgv(argv)
+  if (fromArgv !== '') candidates.push(['argv:runtime', fromArgv])
   if (typeof env.DSH_INSTALL_DIR === 'string' && env.DSH_INSTALL_DIR !== '') {
     candidates.push(['DSH_INSTALL_DIR', path.join(env.DSH_INSTALL_DIR, 'package.json')])
   }
