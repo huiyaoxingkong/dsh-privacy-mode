@@ -26,6 +26,7 @@ import path from 'node:path'
 
 import { createEngine } from '../lib/engine.js'
 import { guardSelfBundle } from '../lib/lock.js'
+import { compareDshVersions, generationOf, classifyDshVersion, readInstalledDshVersion, STABLE_BUILDS } from '../lib/dsh-version.js'
 import { PrivacyStore, verifyPin } from '../lib/store.js'
 import { registerPrivacyTool } from '../tools.js'
 
@@ -1501,6 +1502,60 @@ async function main() {
       assert.equal(rvWorld.archived.has('rv-root'), false)
     })
     rvBox.cleanup()
+  }
+
+  // ---- 31. DSH version introspection and generation dispatch ----------------------
+  {
+    check('DSH version ordering follows semver precedence', () => {
+      assert.equal(compareDshVersions('0.2.2-rc.2', '0.2.2-rc.5'), -1)
+      assert.equal(compareDshVersions('0.2.2-rc.5', '0.2.2-rc.10'), -1)
+      assert.equal(compareDshVersions('0.2.2-rc.5', '0.3.0-alpha.1'), -1)
+      assert.equal(compareDshVersions('0.3.0-alpha.1', '0.3.0-rc.1'), -1)
+      assert.equal(compareDshVersions('0.3.0-rc.1', '0.3.0-rc.4'), -1)
+      assert.equal(compareDshVersions('0.3.0-rc.4', '0.3.0'), -1)
+      assert.equal(compareDshVersions('0.3.0-rc.4', '0.3.0-rc.4'), 0)
+      assert.equal(compareDshVersions('0.10.0', '0.9.0'), 1)
+    })
+    check('versions map to interface generations from the 0.2.2-rc.2 floor', () => {
+      assert.equal(generationOf('0.2.2-rc.1'), 'unsupported')
+      assert.equal(generationOf('0.2.2-rc.2'), 'legacy')
+      assert.equal(generationOf('0.2.2-rc.5'), 'legacy')
+      assert.equal(generationOf('0.2.3-alpha.4'), 'legacy')
+      assert.equal(generationOf('0.3.0-alpha.1'), 'legacy')
+      assert.equal(generationOf('0.3.0-rc.1'), 'modern')
+      assert.equal(generationOf('0.3.0-rc.4'), 'modern')
+      assert.equal(generationOf('0.4.0'), 'unknown')
+      assert.equal(generationOf('not-a-version'), 'unknown')
+    })
+    check('only the observed desktop stable builds count as formally tested targets', () => {
+      assert.deepEqual([...STABLE_BUILDS], ['0.2.2-rc.5', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4'])
+      const stable = classifyDshVersion('0.3.0-rc.4')
+      assert.equal(stable.stableBuild, true)
+      assert.equal(stable.inAttemptRange, true)
+      assert.equal(stable.runtimeVerified, false)
+      assert.equal(classifyDshVersion('0.3.0-rc.1').runtimeVerified, true)
+      const untested = classifyDshVersion('0.2.3-alpha.4')
+      assert.equal(untested.inAttemptRange, true, 'attempted range includes it')
+      assert.equal(untested.stableBuild, false, 'but it is not a stable target')
+      assert.equal(untested.runtimeVerified, false)
+    })
+    check('installed DSH version can be read without throwing', () => {
+      const configured = readInstalledDshVersion({ configured: '0.3.0-rc.4', env: {}, resourcesPath: '' })
+      assert.equal(configured.version, '0.3.0-rc.4')
+      assert.equal(configured.generation, 'modern')
+      assert.equal(configured.source, 'config')
+      const missing = readInstalledDshVersion({ env: {}, resourcesPath: '' })
+      assert.equal(missing.version, '')
+      assert.equal(missing.generation, 'unknown')
+      assert.equal(missing.inAttemptRange, false)
+    })
+    const verEngine = createEngine({ store: new PrivacyStore({ dir: workspace().dir, defaultMode: 'normal' }), config: config(), services: makeWorld(), dshVersion: readInstalledDshVersion({ configured: '0.3.0-rc.4', env: {}, resourcesPath: '' }) })
+    const verSnap = await verEngine.snapshot({ wait: true })
+    check('snapshot reports the DSH version/generation for adapters and the UI', () => {
+      assert.equal(verSnap.dshVersion, '0.3.0-rc.4')
+      assert.equal(verSnap.dshGeneration, 'modern')
+      assert.equal(verSnap.dshRuntimeVerified, false)
+    })
   }
 
   // ---- report ----------------------------------------------------------------

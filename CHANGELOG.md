@@ -9,6 +9,25 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 0.11.10 — 2026-12-21
+
+- **DSH version introspection + generation dispatch skeleton (supports the stable-only plan).**
+  - Support attempt floor is now **0.2.2-rc.2** (user decision), running to the latest DSH. Only
+    desktop stable builds are formally tested/supported (0.2.2-rc.5, 0.3.0-rc.1–rc.4); every other
+    version (0.2.2-rc.2–rc.4, alpha, develop/nightly) may work but is untested. Source trees of
+    0.2.2-rc.2/3/4 were checked: plugin-manager, workspace, slot-catalog and standard preset exist
+    and they use `tool-office` (no `tool-document`), i.e. the same **legacy** generation as rc.5.
+  - New `lib/dsh-version.js`: semver parse/compare, `generationOf` (`unsupported` <0.2.2-rc.2;
+    `legacy` >=0.2.2-rc.2 <0.3.0-rc.1; `modern` >=0.3.0-rc.1 <0.4.0; `unknown` otherwise),
+    `STABLE_BUILDS`, `RUNTIME_VERIFIED`, `classifyDshVersion`, and defensive
+    `readInstalledDshVersion` (config override `dshVersion` → `DSH_VERSION` →
+    `DSH_INSTALL_DIR/package.json` → Electron `resources/app/dsh/package.json` → `resources/app`).
+  - `index.js` records the version at apply and passes it to the engine; `/state` snapshot now
+    carries `dshVersion`, `dshGeneration` and `dshRuntimeVerified` for adapters and UI. No runtime
+    behaviour changed on the current rc.1 host; `engines.dsh` stays `>=0.3.0-rc.1 <0.4.0` until the
+    legacy adapter is implemented and tested on rc.2/rc.5.
+  - Checks: engine 118/118 (5 new version tests); client matrix green.
+
 ## 0.11.9 — 2026-12-21
 
 - **Scope narrowed to DSH desktop 正式版 (stable channel) only; docs/plan only, no behaviour

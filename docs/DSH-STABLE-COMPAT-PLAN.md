@@ -1,7 +1,9 @@
 # DSH「正式版」兼容范围与开发计划（只支持正式版）
 
-日期：2026-12-21。上一版可研（`DSH-ALL-VERSIONS-FEASIBILITY.md`）按全部 51 个 tag 评估；本文按最新口径收窄：
-**只支持用户多的正式版（desktop stable 渠道），测试版（alpha / develop / nightly）暂不支持；目标是尽量从最早的正式版支持到现在。**
+**2026-12-21 口径更新（用户决定）**：尝试支持的**起点改为 `0.2.2-rc.2`**，一直到最新；**只对正式版（桌面 stable 渠道构建）进行测试并声明支持**，其余版本（0.2.2-rc.2/rc.3/rc.4、alpha、develop/nightly 等）**可能可以支持但未测试**。
+源码树抽查：`0.2.2-rc.2`、`rc.3`、`rc.4` 均已有 plugin-manager / workspace / slot-catalog / standard 预设，且都是 `tool-office`（无 `tool-document`）→ 与 `0.2.2-rc.5` 同属 **legacy 代际**，兼容层下限按 `0.2.2-rc.2` 设计。正式版（stable 目录实测）仍为：`0.2.2-rc.5`、`0.3.0-rc.1`–`rc.4`。
+
+日期：2026-12-21。上一版可研（`DSH-ALL-VERSIONS-FEASIBILITY.md`）按全部 51 个 tag 评估；本文按收窄口径：**只支持用户多的正式版（desktop stable 渠道），测试版暂不支持；从 0.2.2-rc.2 起尝试支持到最新。**
 本机现装 DSH `0.3.0-rc.1`（desktop，`app-update.yml` 的 channel 为 `stable`），插件 0.11.8。
 
 ## 一、哪些算 DSH「正式版」
@@ -106,3 +108,23 @@ DSH 的版本号即使带 `-rc` 也可以发布到桌面正式渠道；决定是
 - 0.2.2-rc.5 上尚未实际安装运行插件，以上差距来自 rc.1 发布说明与源码树对比；阶段 0 前不能声明"支持 0.2.2-rc.5"。
 - 0.3.0-rc.2–rc.4 仍待运行期烟测（静态核对通过）。
 - 本机现装仍为 0.3.0-rc.1；未下载/安装 rc.5 二进制，也未改动用户当前 profile。
+
+## 七、按版本号选择接口（0.11.10 已落地骨架）
+
+可行，且已开始实施：**版本号门控 + 能力探测**两层，按 DSH 版本选择对应实现。
+
+- 新增 `lib/dsh-version.js`（无第三方依赖，纯函数可测）：
+  - `parseDshVersion / compareDshVersions`：完整 semver 预发布优先级（rc.2 < rc.5 < rc.10 < 0.3.0-alpha.1 < rc.1 < 0.3.0）；
+  - `generationOf(version)`：
+    - `< 0.2.2-rc.2` → `unsupported`
+    - `>= 0.2.2-rc.2 且 < 0.3.0-rc.1` → `legacy`（旧工具注册形态、`tool-office` 预设等）
+    - `>= 0.3.0-rc.1 且 < 0.4.0` → `modern`（当前实现）
+    - 无法解析或 `>= 0.4.0` → `unknown`（交给能力探测）
+  - `STABLE_BUILDS = [0.2.2-rc.5, 0.3.0-rc.1, rc.2, rc.3, rc.4]`（正式版，需测试支持）；
+    `RUNTIME_VERIFIED = [0.3.0-rc.1]`（真正跑过验收的版本）。其它版本 `inAttemptRange` 可能为 true 但 `stableBuild/runtimeVerified` 为 false（未测试）。
+  - `readInstalledDshVersion({configured?, env?, resourcesPath?})`：依次尝试显式配置 `rawConfig.dshVersion` → `DSH_VERSION` → `DSH_INSTALL_DIR/package.json` → Electron `resources/app/dsh/package.json` → `resources/app/package.json`；读不到不抛错，返回 `unknown`。
+- Host 接入：`index.js` 在 `apply` 读取一次版本并传入 `createEngine({ dshVersion })`；快照新增
+  `dshVersion`（如 `0.3.0-rc.1`）、`dshGeneration`（`modern|legacy|unknown`）、`dshRuntimeVerified`（布尔）。
+  后续适配器以 `generation` 选择实现，并在分支内再做 `typeof` 能力探测（防止版本号与能力不等价）。
+- 尚未做的：`legacy` 分支的真实实现（旧 `tools.register(definition, options)` 适配、按已安装 standard 生成旧版预设行、旧客户端 DOM/产物形态）与 rc.2/rc.5 实机测试；在这些完成前 `engines.dsh` 仍为 `>=0.3.0-rc.1 <0.4.0`，不会把未验证的 rc.2 纳入安装范围。全部通过后将放开为 `>=0.2.2-rc.2 <0.4.0`。
+- 自检：新增 5 项版本测试（排序、代际映射、正式版/已测集合、读取容错、快照字段），引擎 118/118。

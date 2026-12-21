@@ -18,6 +18,7 @@ import { guardSelfBundle } from './lib/lock.js'
 import { registerRoutes } from './lib/routes.js'
 import { defaultDataDir, PrivacyStore } from './lib/store.js'
 import { registerPrivacyTool } from './tools.js'
+import { readInstalledDshVersion } from './lib/dsh-version.js'
 
 export const name = 'dsh-privacy-mode'
 
@@ -75,7 +76,10 @@ export function apply(ctx, rawConfig) {
   // The OS dialog is a host capability, not a browser one: this is what still works
   // when the page has no PublicKeyCredential.
   const native = createNativeVerifier({ log })
-  const engine = createEngine({ store, config, services, log, native })
+  // Which DSH is this? Recorded once at apply; adapters use it together with capability probes.
+  const dshVersion = readInstalledDshVersion({ configured: rawConfig?.dshVersion })
+  log(`DSH runtime ${dshVersion.version || 'unknown'} (${dshVersion.generation})${dshVersion.source ? ` from ${dshVersion.source}` : ''}`)
+  const engine = createEngine({ store, config, services, log, native, dshVersion })
   void engine.probeNative()
 
   ctx.effect(() => registerRoutes(ctx, { engine, log }), 'privacy-mode: routes')

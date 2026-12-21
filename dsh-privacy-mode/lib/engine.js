@@ -104,7 +104,7 @@ function restoreSpec(bundle) {
  * @param {object} options.services DSH services, all optional except the manager and registry
  * @param {(message: string) => void} [options.log]
  */
-export function createEngine({ store, config, services, log = () => {}, native = null }) {
+export function createEngine({ store, config, services, log = () => {}, native = null, dshVersion = null }) {
   const presets = config.presets
   const titleCache = new Map()
   /** id -> { parent, origin }: who created a session (subagent child, side fork, plain). */
@@ -857,6 +857,12 @@ export function createEngine({ store, config, services, log = () => {}, native =
       rootGroup: current.rootSession != null ? [current.rootSession] : [],
       /** Developer mode (ROOT controls visible). Default on for this machine. */
       developerMode: current.developerMode !== false,
+      /** DSH runtime reported by the host at apply time ('' when it could not be read). */
+      dshVersion: typeof dshVersion?.version === 'string' ? dshVersion.version : '',
+      /** `legacy` (>=0.2.2-rc.2, <0.3.0-rc.1) | `modern` (>=0.3.0-rc.1) | `unknown`. */
+      dshGeneration: typeof dshVersion?.generation === 'string' ? dshVersion.generation : 'unknown',
+      /** True only for desktop stable builds that this code has actually been run against. */
+      dshRuntimeVerified: dshVersion?.runtimeVerified === true,
       /** A conversation asked for the verification dialog; the browser opens it once per id. */
       unlockRequest: current.unlockRequest !== null && current.unlockRequest !== undefined ? current.unlockRequest.id : '',
       /** Whether the host can raise the system dialog without the browser. */
