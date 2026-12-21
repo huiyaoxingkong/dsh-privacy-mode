@@ -8,7 +8,14 @@
  * difference instead of letting a mode quietly lose a tool.
  *
  * The `privacy_mode` tool is no longer a preset row — the Host registers it while the
- * mode is PRIVATE — so both presets must equal `standard` exactly.
+ * mode is PRIVATE — so both presets must equal `standard` exactly, after resolving the
+ * cross-generation compatibility rows:
+ *   - `tool-document` (DSH >= 0.3.0-rc.1) and `tool-office` (DSH 0.2.2/0.2.3) are both
+ *     declared with `disabled: !!js` package probes; the row matching the target
+ *     standard is kept and the other is dropped before comparing.
+ *   - `tool-cordis` / `tool-plugin-market` were absent from the older standard presets
+ *     but are safe additive rows (market row is disabled); they are ignored only when
+ *     the target standard does not list them.
  *
  * Run: node scripts/check-presets.mjs [--standard PATH]
  *
@@ -101,9 +108,24 @@ if (standardRows === null || normalRows === null || privateRows === null) {
   process.exit(1)
 }
 
+/** Cross-generation rows: keep the variant the target standard knows, drop the other. */
+const OPTIONAL_FAMILIES = [new Set(['tool-document', 'tool-office'])]
+/** Additive rows that older shipped standards did not list; harmless when present. */
+const ALLOWED_EXTRAS = new Set(['tool-cordis', 'tool-plugin-market'])
+
+function effectiveRows(rows, expected) {
+  const expectedIds = new Set(expected.map((row) => row.id))
+  return rows.filter((row) => {
+    const optional = OPTIONAL_FAMILIES.find((family) => family.has(row.id))
+    if (optional !== undefined) return expectedIds.has(row.id)
+    if (ALLOWED_EXTRAS.has(row.id) && !expectedIds.has(row.id)) return false
+    return true
+  })
+}
+
 const problems = [
-  ...compare('privacy-normal', normalRows, standardRows),
-  ...compare('privacy-private', privateRows, standardRows),
+  ...compare('privacy-normal', effectiveRows(normalRows, standardRows), standardRows),
+  ...compare('privacy-private', effectiveRows(privateRows, standardRows), standardRows),
 ]
 
 if (problems.length === 0) {

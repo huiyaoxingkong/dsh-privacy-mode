@@ -146,8 +146,14 @@
             name: '@deepseek-ai/dsh-tool-cordis'
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+          # DSH >= 0.3.0-rc.1 ships tool-document; DSH 0.2.2/0.2.3 ships tool-office.
+          # Each row is disabled when its package is absent, so one preset definition works on both generations.
           - id: tool-document
             name: '@deepseek-ai/dsh-tool-document'
+            disabled: !!js "(() => { try { process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-tool-document/package.json'); return false } catch { return true } })()"
+          - id: tool-office
+            name: '@deepseek-ai/dsh-tool-office'
+            disabled: !!js "(() => { try { process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-tool-office/package.json'); return false } catch { return true } })()"
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: !!js "!ctx.get('profileContext')"
@@ -271,8 +277,14 @@
             name: '@deepseek-ai/dsh-tool-cordis'
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+          # DSH >= 0.3.0-rc.1 ships tool-document; DSH 0.2.2/0.2.3 ships tool-office.
+          # Each row is disabled when its package is absent, so one preset definition works on both generations.
           - id: tool-document
             name: '@deepseek-ai/dsh-tool-document'
+            disabled: !!js "(() => { try { process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-tool-document/package.json'); return false } catch { return true } })()"
+          - id: tool-office
+            name: '@deepseek-ai/dsh-tool-office'
+            disabled: !!js "(() => { try { process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-tool-office/package.json'); return false } catch { return true } })()"
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: !!js "!ctx.get('profileContext')"

@@ -9,6 +9,31 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 0.11.12 — 2026-12-21
+
+- **Functional per-version testing + legacy preset adaptation.** All in isolated `_audit/dsh-test`
+  envs (own DSH_HOME/profile/port); the real desktop instance stayed on 0.3.0-rc.1.
+  - **Preset fix:** `cordis.patch.yml` now declares both `tool-document` (DSH ≥ 0.3.0-rc.1) and
+    `tool-office` (0.2.2/0.2.3) rows, each enabled only when its package resolves via
+    `createRequire(baseUrl).resolve(.../package.json)`. Before the fix legacy rc.5 diagnostics
+    reported both privacy presets broken: `tool-document (@deepseek-ai/dsh-tool-document): never
+    started`. After the fix `agentPresets.resolve` returns `found: true, broken: ""` for both
+    presets on 0.2.2-rc.2, 0.2.2-rc.5 and 0.3.0-rc.1–rc.4.
+  - `scripts/check-presets.mjs` normalizes the cross-generation rows (and tolerates the older
+    standard's missing `tool-cordis` / disabled `tool-plugin-market`); PASS vs rc.1/rc.4 standard
+    (24 rows) and rc.5 standard (23 rows).
+  - **Real host operations** via the plugin HTTP routes on all six versions: set PIN → wrong PIN
+    rejected (409 pin-mismatch) → correct PIN enters PRIVATE (job done, ok, problems []) → leave
+    to NORMAL (job done, ok, problems [], leaks [], lastError ""). All PASS.
+  - **Real browser UI** (Chrome 159 headless, playwright-core) on all six versions: footer shield
+    renders in NORMAL → click opens PIN dialog → PIN submits → `data-mode="private"` → click
+    returns to NORMAL; zero pageerrors / console errors. All PASS. (First-run DSH onboarding
+    dialogs on rc.1/0.2.2-rc.2 were dismissed by the test and are not plugin faults.)
+  - Still unverified per version: real `privacy_mode` tool invocation, vault with private bundles,
+    marking workspaces/sessions + row-filter CSS + grouped sidebar, TOTP/native Windows Hello.
+    `engines.dsh` unchanged. Details: `docs/DSH-STABLE-TEST-MATRIX.md`.
+  - Checks: engine 118/118, client matrix green, TOTP 9/9.
+
 ## 0.11.11 — 2026-12-21
 
 - **Per-version isolated smoke tests + fix for runtime version detection.** Added
