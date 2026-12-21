@@ -9,6 +9,24 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 0.11.9 — 2026-12-21
+
+- **Scope narrowed to DSH desktop 正式版 (stable channel) only; docs/plan only, no behaviour
+  change.** `docs/DSH-STABLE-COMPAT-PLAN.md` records: the official stable feed
+  (`download.deepseek.com/dsh-desk/feeds/win-x64/stable.yml`) serves `0.3.0-rc.4`; `app-update.yml`
+  on this machine is `channel: stable`; probing all 51 tags against the official stable binary
+  directory returns 200 for exactly five versions — **0.2.2-rc.5, 0.3.0-rc.1, rc.2, rc.3, rc.4**
+  (alpha/develop/nightly and other rc tags are not stable builds). Target: support these five,
+  from the earliest stable 0.2.2-rc.5 to current rc.4; skip test builds.
+  - rc.1–rc.4: rc.1 runtime-verified; rc.2–rc.4 static pass, need runtime smoke.
+  - 0.2.2-rc.5: **not yet supported**. rc.1 is a large breaking boundary since rc.5 (Cordis
+    4.0.0-rc.12, tool registry rewrite, client module/style isolation and DOM changes, session/agent
+    API changes; 472 changed files on our surfaces). Preset rows also mismatch: rc.5 lacks
+    `dsh-tool-document` and `dsh-plugin-market` and uses `tool-office` + `tool-fs.applyPatch:false`.
+    Plan: obtain isolated rc.5 runtime → version-aware preset synthesis from installed standard →
+    host/tool adapter → client DOM adapter → five-version stable CI matrix, then widen
+    `engines.dsh` to `>=0.2.2-rc.5 <0.4.0`.
+
 ## 0.11.8 — 2026-12-20
 
 - **DSH all-versions compatibility feasibility study (docs only; no behaviour change).** Added

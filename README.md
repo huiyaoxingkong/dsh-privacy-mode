@@ -78,7 +78,9 @@ plugin_manager set_bundle    {"target": "dsh-privacy-mode", "enabled": true}
 Requires DSH `>=0.3.0-rc.1 <0.4.0`. Checked against DSH `0.3.0-rc.1` at runtime and prepared
 for `0.3.0-rc.4` by source/upgrade-guide review (see [docs/RC4-READINESS.md](docs/RC4-READINESS.md)).
 All-version compatibility feasibility (51 DSH tags, 0.1.0-rc.7 → 0.3.0-rc.4) is assessed in
-[docs/DSH-ALL-VERSIONS-FEASIBILITY.md](docs/DSH-ALL-VERSIONS-FEASIBILITY.md).
+[docs/DSH-ALL-VERSIONS-FEASIBILITY.md](docs/DSH-ALL-VERSIONS-FEASIBILITY.md). Supported scope is
+the desktop **stable** channel only (0.2.2-rc.5 and 0.3.0-rc.1–rc.4; prerelease/develop builds
+are not supported) — see [docs/DSH-STABLE-COMPAT-PLAN.md](docs/DSH-STABLE-COMPAT-PLAN.md).
 Enabling or disabling the bundle recomposes the profile; a running turn can be interrupted,
 which is why the switch itself answers before it runs.
 

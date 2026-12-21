@@ -1,5 +1,8 @@
 # DSH 全版本兼容可行性评估（dsh-privacy-mode）
 
+> **2026-12-21 范围更新**：按最新口径只支持桌面正式版（stable 渠道：0.2.2-rc.5、0.3.0-rc.1–rc.4），测试版暂不支持。
+> 请以 [DSH-STABLE-COMPAT-PLAN.md](DSH-STABLE-COMPAT-PLAN.md) 为准；本文保留为全版本背景资料。
+
 日期：2026-12-20。目的：为下一版本开发评估"dsh-privacy-mode 是否能兼容全部 DSH 版本、要做到需要什么"。
 本机现装 DSH：**0.3.0-rc.1**（`@deepseek-ai/dsh-desktop` / `dsh-desktop-runtime`），插件 0.11.7。
 本评估为**静态可研**：基于 DSH 官方 GitHub Release 说明、升级指南、各版本源码树与源码符号；未在旧版 DSH 上实际安装运行插件。
