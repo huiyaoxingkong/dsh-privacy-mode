@@ -403,8 +403,33 @@ legacyChecks.push([
   legacy.rendered.get('settings.section#dsh-privacy-mode') !== undefined
     || legacy.requests.length > 0,
 ])
+const legacyHelloButtons = findNodes(legacySettings.rendered.get('settings.section#privacy-mode'),
+  (node) => node.type === 'button' && textOf(node).join('').includes('开启') && textOf(node).join('').includes('Windows Hello'))
+legacyChecks.push(['without WebAuthn only one Windows Hello enrolment button remains', legacyHelloButtons.length === 1])
+legacyChecks.push(['the authenticator-app section is labelled MFA', textOf(legacySettings.rendered.get('settings.section#privacy-mode')).join('').includes('MFA')])
 console.log('\n=== a browser without PublicKeyCredential ===')
 for (const [label, ok] of legacyChecks) console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`)
+
+// Windows desktop with BOTH WebAuthn and the host's native Windows Hello available:
+// the 指纹 / 安全密钥 section must offer exactly ONE "开启" button (native), not two.
+const dual = await render('private', 'localhost', null, { native: true })
+const dualText = textOf(dual.rendered.get('settings.section#privacy-mode')).join('')
+const dualHelloButtons = findNodes(dual.rendered.get('settings.section#privacy-mode'),
+  (node) => node.type === 'button' && textOf(node).join('').includes('开启') && textOf(node).join('').includes('Windows Hello'))
+try {
+  dualHelloButtons[0]?.props?.onClick?.()
+} catch (error) {
+  dual.problems.push(`native enable click threw: ${error?.message}`)
+}
+await sleep(150)
+const dualChecks = [
+  ['native + WebAuthn available shows exactly one Windows Hello enable button', dualHelloButtons.length === 1],
+  ['that single button enrolls through the native host', dual.requests.some((request) => request.url.includes('/native/enroll'))],
+  ['the native path does not also start a WebAuthn registration', !dual.webauthn.some((call) => call.kind === 'create')],
+  ['the authenticator-app section is labelled MFA', /MFA/u.test(dualText) && /验证器 App/u.test(dualText)],
+]
+console.log('\n=== PRIVATE with native Windows Hello + WebAuthn both available ===')
+for (const [label, ok] of dualChecks) console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`)
 
 // If the shadow cannot be registered, the shipped list stays and every other surface
 // must keep working — a failed nicety may never take the plugin down.
@@ -468,6 +493,7 @@ for (const [label, ok] of workspaceChecks) console.log(`  ${ok ? 'PASS' : 'FAIL'
 const ok = normal && privateMode
   && fallbackChecks.every(([, passed]) => passed) && fallback.problems.length === 0
   && legacyChecks.every(([, passed]) => passed) && legacy.problems.length === 0
+  && dualChecks.every(([, passed]) => passed) && dual.problems.length === 0
   && markedChecks.every(([, passed]) => passed) && markedCase.problems.length === 0
   && workspaceChecks.every(([, passed]) => passed) && workspaceCase.problems.length === 0
   && conflictChecks.every(([, passed]) => passed)

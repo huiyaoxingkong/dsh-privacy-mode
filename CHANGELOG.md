@@ -9,6 +9,24 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 0.11.13 — 2026-12-23
+
+- **Fix duplicate "用 Windows Hello 开启" buttons in 指纹 / 安全密钥.** On a Windows desktop where
+  both the browser WebAuthn API and the native Windows Hello host verifier were available and
+  neither was enrolled, the settings section rendered two identical "开启" buttons (WebAuthn
+  registration + native `/native/enroll`). Now:
+  - when the host-native verifier is available (`state.native.available === true`), it is the
+    single enrollment control ("用 {method} 开启"); the WebAuthn registration button is not
+    rendered (it remains the fallback only when no native verifier is available, or as the
+    existing "移除" control if a browser credential was already enrolled);
+  - the WebAuthn-only localhost/IP hint is not shown when native Hello is available and no
+    browser credential is present.
+- **Clarify TOTP as MFA.** 中文分组标题改为「MFA（验证器 App · 动态验证码）」；英文为
+  `MFA (authenticator app · 6-digit code)`；对应说明/按钮文案补上 MFA 字样，功能与校验逻辑不变。
+- Tests: `check-client.mjs` adds a native+WebAuthn dual-availability scenario (exactly one
+  Windows Hello enable button, it calls `/native/enroll`, no WebAuthn create call) and MFA label
+  checks; engine 118/118, client matrix green, TOTP 9/9.
+
 ## 0.11.12 — 2026-12-21
 
 - **Functional per-version testing + legacy preset adaptation.** All in isolated `_audit/dsh-test`
