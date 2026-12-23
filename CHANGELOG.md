@@ -9,6 +9,35 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 1.0.0 — 2026-12-23
+
+- **Mode-switch loading UI redesign.** While a mode switch is in flight the overlay now shows a
+  centred, backdrop-blurred loading veil with a calm card and an inline SVG ring loader — adapted
+  from the MIT-licensed **SVG Spinners "90-ring-with-bg"** by Utkarsh Verma (inline SVG + CSS, no
+  new dependency; attribution and MIT text in `docs/THIRD_PARTY_NOTICES.md`). It names the target
+  mode ("正在进入隐私模式…" / "正在返回常规模式…"), shows the waiting-for-turn message when
+  applicable, blocks clicks on half-recomposed UI while switching, respects
+  `prefers-reduced-motion`, and is announced with `role="status"` / `aria-busy="true"`.
+- **Logic fix found during release review:** the old busy indicator only checked
+  `job.status === 'running'`, so a `queued` switch showed no global feedback, and a stale
+  `running` job could leave the indicator up indefinitely. The veil now uses the same predicate as
+  the mode controls (`queued`, or `running` with `stale !== true`); stale jobs release the screen.
+  Tests added for running overlay (title, hint, aria, loader), queued overlay, and single Hello
+  button/MFA labels.
+- **MFA enrolment click fix (found on the live rc.4 instance).** `CodeRow` (the 6/8-digit code
+  input) uses `React.useState` but was called directly as a plain function from `Manager`,
+  `PinPrompt` and `RecoverPrompt`. After `/totp/begin` succeeded, the conditional insertion of
+  its hook changed the parent's hook order and React threw error #310, so clicking "用验证器 App
+  开启 MFA" appeared to do nothing. All three sites now render it as a real component via
+  `h(CodeRow, …)`, keeping hook order stable; this also fixes TOTP unlock prompts. The live
+  audit's `client-error` entry confirmed the stack (`CodeRow → Manager`).
+- **Runtime verification marker:** `RUNTIME_VERIFIED` now lists `0.3.0-rc.1` and `0.3.0-rc.4`
+  (rc.4 was exercised on the real desktop instance: boot audit problems [], PIN reject/unlock,
+  PRIVATE→NORMAL switch, vault reinstall, unarchive and `privacy_mode status`). Other builds remain
+  declared candidates only.
+- Final 1.0.0 checks: engine 118/118, client matrix green, TOTP 9/9, lock smoke OK, presets PASS
+  against the installed rc.4 standard preset (24 rows).
+
 ## 0.11.13 — 2026-12-23
 
 - **Fix duplicate "用 Windows Hello 开启" buttons in 指纹 / 安全密钥.** On a Windows desktop where

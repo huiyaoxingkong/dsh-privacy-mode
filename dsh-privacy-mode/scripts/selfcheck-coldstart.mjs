@@ -1532,8 +1532,9 @@ async function main() {
       const stable = classifyDshVersion('0.3.0-rc.4')
       assert.equal(stable.stableBuild, true)
       assert.equal(stable.inAttemptRange, true)
-      assert.equal(stable.runtimeVerified, false)
+      assert.equal(stable.runtimeVerified, true)
       assert.equal(classifyDshVersion('0.3.0-rc.1').runtimeVerified, true)
+      assert.equal(classifyDshVersion('0.3.0-rc.3').runtimeVerified, false)
       const untested = classifyDshVersion('0.2.3-alpha.4')
       assert.equal(untested.inAttemptRange, true, 'attempted range includes it')
       assert.equal(untested.stableBuild, false, 'but it is not a stable target')
@@ -1562,7 +1563,7 @@ async function main() {
     check('snapshot reports the DSH version/generation for adapters and the UI', () => {
       assert.equal(verSnap.dshVersion, '0.3.0-rc.4')
       assert.equal(verSnap.dshGeneration, 'modern')
-      assert.equal(verSnap.dshRuntimeVerified, false)
+      assert.equal(verSnap.dshRuntimeVerified, true)
     })
   }
 

@@ -29,7 +29,7 @@ export const DSH_NEXT_MAJOR = '0.4.0'
 export const STABLE_BUILDS = Object.freeze(['0.2.2-rc.5', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4'])
 
 /** Stable builds on which this code has actually been executed and verified. */
-export const RUNTIME_VERIFIED = Object.freeze(['0.3.0-rc.1'])
+export const RUNTIME_VERIFIED = Object.freeze(['0.3.0-rc.1', '0.3.0-rc.4'])
 
 const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/u
 

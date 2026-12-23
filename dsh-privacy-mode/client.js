@@ -37,6 +37,9 @@ window.__ModuleLoader__.load({
         enterPrivate: '进入隐私模式',
         leavePrivate: '回到正常模式',
         switching: '切换中…',
+        switchEntering: '正在进入隐私模式…',
+        switchLeaving: '正在返回常规模式…',
+        switchHint: '正在应用更改：重新组合插件与工作区，完成后自动继续。',
         pinSection: 'PIN',
         pinSet: '已设置 PIN，进入隐私模式时需要输入。',
         pinUnset: '未设置 PIN。任何能操作此界面的人都可以进入隐私模式。',
@@ -178,6 +181,9 @@ window.__ModuleLoader__.load({
         enterPrivate: 'Enter private mode',
         leavePrivate: 'Return to normal mode',
         switching: 'Switching…',
+        switchEntering: 'Entering private mode…',
+        switchLeaving: 'Returning to normal mode…',
+        switchHint: 'Applying changes: recomposing plugins and workspaces. This continues automatically when done.',
         pinSection: 'PIN',
         pinSet: 'A PIN is set. Entering private mode asks for it.',
         pinUnset: 'No PIN is set. Anyone at this screen can enter private mode.',
@@ -383,12 +389,19 @@ window.__ModuleLoader__.load({
 .dsh-privacy-badge { margin-left: auto; padding: 0 5px; border-radius: 999px; background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary-foreground); font-size: 10px; }
 .dsh-privacy-empty { padding: 4px 12px 6px 34px; font-size: 12px; color: var(--dsw-alias-label-tertiary); }
 
-/* Switch transition: the profile recomposes in the background, so the click needs an
-   immediate answer that survives a two-second wait. */
-/* Switch feedback: a corner toast, never a full-screen block. The switch recomposes
-   the profile in the background and the page must stay usable while it does. */
-.dsh-privacy-busy { position: fixed; right: 18px; bottom: 18px; z-index: 55; display: flex; pointer-events: none; animation: dsh-privacy-fade .18s ease both; }
-.dsh-privacy-busy-card { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); border: .5px solid var(--dsw-alias-border-l2); box-shadow: var(--dsw-shadow-overlay, 0 18px 48px rgba(0, 0, 0, .28)); font-size: 12px; color: var(--dsw-alias-label-primary); }
+/* Mode switch: the profile recomposes (bundles unload/reload, workspaces re-render),
+   so block clicks behind a calm loading veil until the job settles. This prevents
+   operating half-recomposed UI and gives the click a clear, stable answer.
+   The ring loader is adapted from SVG Spinners "90-ring-with-bg" by Utkarsh Verma
+   (MIT, https://github.com/n3r4zzurr0/svg-spinners) — inline SVG, no dependency. */
+.dsh-privacy-switching { z-index: 70; cursor: progress; animation: dsh-privacy-fade .18s ease both; }
+.dsh-privacy-switching-card { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(320px, 100%); padding: 24px 26px 22px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); border: .5px solid var(--dsw-alias-border-l2); box-shadow: var(--dsw-shadow-overlay, 0 18px 48px rgba(0, 0, 0, .28)); text-align: center; }
+.dsh-privacy-switching-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--dsw-alias-label-primary); }
+.dsh-privacy-switching-hint { margin: 0; font-size: 12px; line-height: 1.65; color: var(--dsw-alias-label-tertiary); max-width: 30ch; }
+.dsh-privacy-loader { display: block; width: 42px; height: 42px; color: var(--dsw-alias-brand-primary); }
+.dsh-privacy-loader-spin { transform-origin: center; animation: dsh-privacy-spin .75s linear infinite; }
+/* Loading: a circle. A bare <span> is inline, where width/height are ignored and the
+   borders collapse into a box — which is why the old spinner never looked round. */
 /* Loading: a circle. A bare <span> is inline, where width/height are ignored and the
    borders collapse into a box — which is why the old spinner never looked round. */
 .dsh-privacy-spinner { display: inline-block; box-sizing: border-box; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--dsw-alias-border-l3); border-top-color: var(--dsw-alias-brand-primary); animation: dsh-privacy-spin .8s linear infinite; will-change: transform; vertical-align: middle; }
@@ -400,6 +413,7 @@ window.__ModuleLoader__.load({
 .dsh-privacy-chip:hover .dsh-privacy-cog { transform: rotate(60deg); }
 @media (prefers-reduced-motion: reduce) {
   .dsh-privacy-spinner { animation-duration: 2.4s; }
+  .dsh-privacy-loader-spin { animation-duration: 2.4s; }
   .dsh-privacy-cog { transition: none; }
   .dsh-privacy-button:hover .dsh-privacy-cog,
   .dsh-privacy-chip:hover .dsh-privacy-cog { transform: none; }
@@ -1091,7 +1105,7 @@ window.__ModuleLoader__.load({
             disabled: busy || !canUseCredential,
             onClick: onVerify,
           }, busy ? dict.switching : dict.recoverAction)),
-        hasTotp === true ? CodeRow({ dict, busy, label: dict.totpSubmit, onSubmit: onCode }) : null,
+        hasTotp === true ? h(CodeRow, { dict, busy, label: dict.totpSubmit, onSubmit: onCode }) : null,
         state?.hasCredential === true || hasTotp === true ? null : h('p', { className: 'dsh-privacy-hint' }, dict.credentialUnset))
     }
 
@@ -1162,7 +1176,7 @@ window.__ModuleLoader__.load({
             : null,
         ),
         hasTotp === true
-          ? CodeRow({ dict, busy, label: totpLabel ?? dict.totpSubmit, onSubmit: onTotp })
+          ? h(CodeRow, { dict, busy, label: totpLabel ?? dict.totpSubmit, onSubmit: onTotp })
           : null,
         onForgot === undefined
           ? null
@@ -1528,7 +1542,7 @@ window.__ModuleLoader__.load({
               h('p', { className: 'dsh-privacy-mono', 'data-testid': 'privacy-totp-secret' }, groupSecret(totpDraft.secret)),
               h('p', { className: 'dsh-privacy-hint' }, dict.totpUriLabel),
               h('p', { className: 'dsh-privacy-mono' }, totpDraft.uri),
-              CodeRow({ dict, busy, label: dict.totpConfirm, onSubmit: finishTotp }),
+              h(CodeRow, { dict, busy, label: dict.totpConfirm, onSubmit: finishTotp }),
               h('button', { type: 'button', className: 'dsh-privacy-button', disabled: busy, onClick: () => setTotpDraft(null) }, dict.cancel)),
           state.hasTotp ? h('p', { className: 'dsh-privacy-hint' }, dict.totpSetHint) : null),
 
@@ -2013,7 +2027,25 @@ window.__ModuleLoader__.load({
         order: 60,
       }, PrivacyOverlay))
 
-      function PrivacyOverlayBody() {
+      function SwitchLoader() {
+  // SVG Spinners "90-ring-with-bg" by Utkarsh Verma (MIT) — recoloured with currentColor.
+  return h('svg', {
+    className: 'dsh-privacy-loader',
+    viewBox: '0 0 24 24',
+    width: '42',
+    height: '42',
+    'aria-hidden': 'true',
+    focusable: 'false',
+  },
+  h('path', { d: 'M12,1A11,11,0,1,0,23,12,11,11,0,0,0,12,1Zm0,19a8,8,0,1,1,8-8A8,8,0,0,1,12,20Z', opacity: '.25', fill: 'currentColor' }),
+  h('path', {
+    className: 'dsh-privacy-loader-spin',
+    d: 'M10.14,1.16a11,11,0,0,0-9,8.92A1.59,1.59,0,0,0,2.46,12,1.52,1.52,0,0,0,4.11,10.7a8,8,0,0,1,6.66-6.61A1.42,1.42,0,0,0,12,2.69h0A1.57,1.57,0,0,0,10.14,1.16Z',
+    fill: 'currentColor',
+  }))
+}
+
+function PrivacyOverlayBody() {
         const dict = useLocale(ctx)
         const view = useUi()
         const snapshot = useSnapshot(store)
@@ -2038,13 +2070,22 @@ window.__ModuleLoader__.load({
 
         // The switch runs in the background and usually takes a second or two; this
         // card is the click's immediate answer, and it fades in on its own.
-        const busyNow = snapshot.state?.job?.status === 'running'
-        const busyCard = busyNow
-          ? h('div', { className: 'dsh-privacy dsh-privacy-busy', role: 'status', 'aria-live': 'polite' },
+        // A switch (queued or running, not stale) owns the screen: the profile is being
+        // recomposed underneath, so a calm loading veil blocks clicks on half-applied UI.
+        const job = snapshot.state?.job
+        const switching = job?.status === 'queued' || (job?.status === 'running' && job?.stale !== true)
+        const switchTitle = job?.kind === 'switch-private'
+          ? dict.switchEntering
+          : job?.kind === 'switch-normal'
+            ? dict.switchLeaving
+            : dict.busySwitching
+        const busyOverlay = switching
+          ? h('div', { className: 'dsh-privacy dsh-privacy-scrim dsh-privacy-switching', role: 'status', 'aria-live': 'polite', 'aria-busy': 'true' },
             h('style', null, CSS),
-            h('div', { className: 'dsh-privacy-busy-card' },
-              h('span', { className: 'dsh-privacy-spinner' }),
-              snapshot.state?.job?.waiting ? dict.waitingIdle : dict.busySwitching))
+            h('div', { className: 'dsh-privacy-switching-card' },
+              SwitchLoader(),
+              h('p', { className: 'dsh-privacy-switching-title' }, switchTitle),
+              h('p', { className: 'dsh-privacy-switching-hint' }, job?.waiting ? dict.waitingIdle : dict.switchHint)))
           : null
 
         // A conversation marked private is frosted until it is unmarked; a conversation
@@ -2092,7 +2133,7 @@ window.__ModuleLoader__.load({
 
         // While a switch runs its card wins: it reports the operation the whole profile
         // is waiting on, and the frost returns as soon as the job settles.
-        if (!view.open) return busyCard ?? frostCard
+        if (!view.open) return busyOverlay ?? frostCard
 
         const close = () => {
           setError('')

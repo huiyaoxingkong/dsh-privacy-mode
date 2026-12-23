@@ -92,7 +92,9 @@ function baseState(mode, jobStatus) {
     settingsEditable: mode === 'private',
     job: jobStatus === 'running'
       ? { id: 'switch-private-x', kind: 'switch-private', status: 'running', startedAt: Date.now() }
-      : null,
+      : jobStatus === 'queued'
+        ? { id: 'switch-private-q', kind: 'switch-private', status: 'queued', startedAt: Date.now() }
+        : null,
     bundlesReady: true,
     bundles: [
       { name: 'alpha-plugin', title: 'Alpha', version: '1.0.0', enabled: true, classification: 'unclassified', self: false },
@@ -450,12 +452,25 @@ for (const [label, ok] of conflictChecks) console.log(`  ${ok ? 'PASS' : 'FAIL'}
 const busy = await render('private', 'localhost', 'running')
 const busyText = textOf(busy.rendered.get('shell.overlay#dsh-privacy-mode-overlay')).join(' ')
 const busyShield = busy.rendered.get('sidebar.footer.action#dsh-privacy-mode-toggle')
+const busyOverlayNode = findNodes(busy.rendered.get('shell.overlay#dsh-privacy-mode-overlay'), (node) => node.type === 'div' && String(node.props.className ?? '').includes('dsh-privacy-switching'))[0]
 const busyChecks = [
   ['a running switch shows the transition card', /正在应用更改/u.test(busyText)],
+  ['the transition card names the target mode', /正在进入隐私模式/u.test(busyText)],
+  ['the loading overlay is announced as busy', busyOverlayNode?.props?.role === 'status' && busyOverlayNode?.props?.['aria-busy'] === 'true'],
+  ['the loading overlay carries the SVG ring loader', findNodes(busy.rendered.get('shell.overlay#dsh-privacy-mode-overlay'), (node) => node.type === 'svg' && String(node.props.className ?? '').includes('dsh-privacy-loader')).length === 1],
   ['the exit button stays clickable while a switch runs', busyShield?.props?.disabled !== true],
 ]
 console.log('\n=== PRIVATE while a switch runs ===')
 for (const [label, ok] of busyChecks) console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`)
+
+// A queued job must show the same loading veil (previously only status === 'running' did).
+const queued = await render('private', 'localhost', 'queued')
+const queuedText = textOf(queued.rendered.get('shell.overlay#dsh-privacy-mode-overlay')).join(' ')
+const queuedChecks = [
+  ['a queued switch already shows the loading veil', /正在进入隐私模式/u.test(queuedText) && findNodes(queued.rendered.get('shell.overlay#dsh-privacy-mode-overlay'), (node) => node.type === 'svg' && String(node.props.className ?? '').includes('dsh-privacy-loader')).length === 1],
+]
+console.log('\n=== PRIVATE while a switch is queued ===')
+for (const [label, ok] of queuedChecks) console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`)
 
 // Chromium refuses WebAuthn on an IP origin; the page must say so in words that name
 // the address instead of surfacing "Public-key credentials are only available to ...".
@@ -498,6 +513,7 @@ const ok = normal && privateMode
   && workspaceChecks.every(([, passed]) => passed) && workspaceCase.problems.length === 0
   && conflictChecks.every(([, passed]) => passed)
   && busyChecks.every(([, passed]) => passed) && busy.problems.length === 0
+  && queuedChecks.every(([, passed]) => passed) && queued.problems.length === 0
   && ipChecks.every(([, passed]) => passed) && ipRender.problems.length === 0
 console.log(`\nsummary: normal=${normal} private=${privateMode} conflict=${conflictChecks.every(([, passed]) => passed)} busy=${busyChecks.every(([, passed]) => passed) && busy.problems.length === 0} ip=${ipChecks.every(([, passed]) => passed) && ipRender.problems.length === 0}`)
 process.exit(ok ? 0 : 1)
