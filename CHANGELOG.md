@@ -9,6 +9,16 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 1.0.1 — 2026-12-23
+
+- **MFA enrolment now shows a scannable QR code** instead of the raw `otpauth://` link.
+  The QR (SVG path, no canvas, no network) is generated locally from the `otpauth://` URI by
+  vendoring MIT-licensed **qrcode-generator 2.0.4** by Kazuhiko Arase inside the client module
+  (attribution in `docs/THIRD_PARTY_NOTICES.md`). A scan caption is localized; the manual setup
+  key remains below for apps without a camera, and if generation ever fails the raw URI is shown
+  as a fallback. QR generation verified against the sample URI (49×49 modules).
+- TOTP validation logic unchanged; engine 118/118, client matrix green, TOTP 9/9.
+
 ## 1.0.0 — 2026-12-23
 
 - **Mode-switch loading UI redesign.** While a mode switch is in flight the overlay now shows a

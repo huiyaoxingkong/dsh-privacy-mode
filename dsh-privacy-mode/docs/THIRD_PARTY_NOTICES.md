@@ -31,3 +31,12 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+
+## qrcode-generator 2.0.4
+
+The MFA enrolment QR code is generated locally by vendoring dist/qrcode.js from
+**qrcode-generator** v2.0.4, Copyright (c) 2009 Kazuhiko Arase, MIT licensed.
+
+- Project: https://github.com/kazuhikoarase/qrcode-generator
+- License: MIT (the vendored source keeps its original copyright and MIT header).
