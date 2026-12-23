@@ -17,6 +17,7 @@
  * fakes in the cold-start harness (`scripts/selfcheck-coldstart.mjs`).
  */
 import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { vaultSessions, restoreSessions } from './session-vault.js'
 import os from 'node:os'
 import path from 'node:path'
 import { hashPin, verifyPin } from './store.js'
@@ -1011,7 +1012,9 @@ export function createEngine({ store, config, services, log = () => {}, native =
           // A newer request supersedes this one; stop before moving another bundle and
           // let the rollback put back what this one already changed.
           if (cancelRequested) throw new Error('superseded by a newer request')
-          const want = desiredBundleEnabled(current, bundle)
+          const baseWant = desiredBundleEnabled(current, bundle)
+          const guardList = Array.isArray(config.sessionVaultGuardedPlugins) ? config.sessionVaultGuardedPlugins : ['dsh-context']
+          const want = config.sessionVault === true && next.mode === 'normal' && guardList.includes(bundle.name) ? false : baseWant
           if (want === bundle.enabled) continue
           const stepAt = Date.now()
           noteProgress(`${want ? 'enable' : 'disable'}:${bundle.name}`)
@@ -1156,6 +1159,27 @@ export function createEngine({ store, config, services, log = () => {}, native =
         if (rootId !== '') next.archived = next.archived.filter((record) => record.sessionId !== rootId)
       } else {
         problems.push('workspaceRegistry is unavailable, so no session was archived')
+      }
+
+      if (config.sessionVault === true) {
+        // NORMAL physically moves private session logs + their caches into the session vault;
+        // PRIVATE moves every vaulted session back. Runs before the state write commits.
+        const vaultHome = path.dirname(store.dir)
+        try {
+          if (next.mode === 'private') {
+            const report = restoreSessions(vaultHome)
+            for (const item of [...(report.errors ?? []), ...(report.conflicts ?? [])]) problems.push(`session-vault restore ${item.id ?? item.kind ?? ''}: ${item.error}`)
+            for (const item of (report.caches ?? []).filter((entry) => entry.error)) problems.push(`session-vault cache ${item.id ?? item.kind ?? ''}: ${item.error}`)
+            audit(actor, origin, 'session-vault', { mode: 'private', restored: (report.restored ?? []).map((item) => item.id), conflicts: report.conflicts?.length ?? 0, errors: report.errors?.length ?? 0 })
+          } else {
+            const report = vaultSessions(vaultHome, hiddenSessionIds(next))
+            for (const item of report.errors ?? []) problems.push(`session-vault ${item.id ?? ''}: ${item.error}`)
+            for (const item of (report.caches ?? []).filter((entry) => entry.error)) problems.push(`session-vault cache ${item.id ?? item.kind ?? ''}: ${item.error}`)
+            audit(actor, origin, 'session-vault', { mode: 'normal', moved: (report.moved ?? []).map((item) => item.id), missing: (report.missing ?? []).length, errors: report.errors?.length ?? 0 })
+          }
+        } catch (error) {
+          problems.push(`session-vault: ${messageOf(error)}`)
+        }
       }
 
       store.write(next)

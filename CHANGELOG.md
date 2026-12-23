@@ -9,6 +9,29 @@
 - 仅图标类的小改动只提升补丁位，不提升功能位。此前的 `0.5.1`、`0.5.2`、`0.5.3` 三次图标调整
   都是补丁级；`0.8.2` 是仅版本号的补丁发布。
 
+## 1.1.0 — 2026-12-23
+
+- **Automatic session vault integrated into NORMAL/PRIVATE reconcile (default on).**
+  - NORMAL physically moves private sessions (and sessions of private workspaces) out of
+    `sessions/` into `privacy-mode/session-vault/files/…` before committing state; PRIVATE restores
+    them. Manifest is transactional; same-volume atomic rename, cross-volume copy+verify+delete.
+  - Side caches are quarantined/restored with the logs: `storages/session_projcache/sessions/<id>.json`
+    per session, and `storages/dsh-context/overview-cache.v3` while any session is vaulted. If
+    dsh-context regenerates its cache while vaulted, NORMAL removes the regenerated copy; on restore
+    a newer regenerated cache is kept and the stale vault copy discarded (`superseded`).
+  - While NORMAL + sessionVault, bundles that keep session overview caches (default:
+    `dsh-context`, configurable via `sessionVaultGuardedPlugins`) are temporarily disabled — without
+    changing their privacy classification — and restored in PRIVATE, so in-memory rows cannot be
+    flushed back after the vault move. Set `sessionVault: false` to opt out.
+  - Offline rescue: `scripts/session-vault.mjs status|vault|restore|restore-all [--home DSH_HOME] [--dry-run]`
+    works without DSH or the plugin loaded; recovery never overwrites an existing original.
+  - Isolated rc.4 full-system test (`_audit/dsh-test/vault-live`, copied real sessions + dsh-context
+    0.99.0): baseline 2 sessions → mark workspace private → switch NORMAL auto-vaulted both sessions,
+    removed overview cache, disabled dsh-context (`application: applied`), audit `session-vault` +
+    `problems: []` → switch PRIVATE auto-restored sessions/projcache/overview cache and re-enabled
+    dsh-context. Source `~/.dsh` was never modified.
+- Checks: engine 118/118, client matrix green, TOTP 9/9.
+
 ## 1.0.1 — 2026-12-23
 
 - **MFA enrolment now shows a scannable QR code** instead of the raw `otpauth://` link.
